@@ -15,7 +15,6 @@ import {
 import {
   auth,
   db,
-  INITIAL_ADMIN_EMAIL,
   PRIMARY_OWNER_EMAIL,
   OperationType,
   handleFirestoreError,
@@ -440,10 +439,7 @@ export default function App() {
       const isPrimaryOwner =
         (claims.role === 'SUPER_ADMIN' && claims.entitlement === 'OWNER_LIFETIME') ||
         (user.emailVerified && lowerEmail === PRIMARY_OWNER_EMAIL.toLowerCase());
-      const isAdminEmail =
-        isPrimaryOwner ||
-        (user.emailVerified && lowerEmail === INITIAL_ADMIN_EMAIL.toLowerCase()) ||
-        claims.role === 'SUPER_ADMIN';
+      const isSuperAdminClaim = isPrimaryOwner || claims.role === 'SUPER_ADMIN';
 
       try {
         const userRef = doc(db, 'users', user.uid);
@@ -456,7 +452,7 @@ export default function App() {
             displayName: String(data.displayName || user.displayName || (isPrimaryOwner ? 'Pemilik LulusAja' : 'Peserta')),
             email: String(data.email || user.email || ''),
             photoURL: user.photoURL || data.photoURL || undefined,
-            role: isAdminEmail ? 'super_admin' : (data.role || 'student'),
+            role: isSuperAdminClaim ? 'super_admin' : (data.role === 'super_admin' ? 'student' : (data.role || 'student')),
             province: String(data.province || ''),
             city: String(data.city || ''),
             targetFormation: String(data.targetFormation || ''),
@@ -503,7 +499,7 @@ export default function App() {
             displayName: newProfile.displayName,
             email: newProfile.email,
             photoURL: newProfile.photoURL || undefined,
-            role: isAdminEmail ? 'super_admin' : 'student',
+            role: isSuperAdminClaim ? 'super_admin' : 'student',
             province: '',
             city: '',
             targetFormation: newProfile.targetFormation,
@@ -526,7 +522,7 @@ export default function App() {
         }
 
         // Redirect verified SUPER_ADMIN / owner to /admin/dashboard automatically on login
-        if (isAdminEmail && !hasRedirectedOwnerRef.current) {
+        if (isSuperAdminClaim && !hasRedirectedOwnerRef.current) {
           hasRedirectedOwnerRef.current = true;
           navigateView('admin');
         }

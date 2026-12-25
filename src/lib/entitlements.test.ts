@@ -90,7 +90,7 @@ test('unverified primary owner email without custom claims is DENIED owner privi
   assert.equal(entitlement.excludeFromPublicLeaderboardByDefault, false);
 });
 
-test('legacy admin email requires emailVerified to receive owner privileges', () => {
+test('legacy admin email has NO implicit elevated privileges without explicit custom claims', () => {
   const unverified = resolveEntitlement({
     uid: 'legacy-unv',
     email: LEGACY_ADMIN_EMAIL,
@@ -98,16 +98,30 @@ test('legacy admin email requires emailVerified to receive owner privileges', ()
     role: 'student',
   });
   assert.equal(unverified.isOwner, false);
+  assert.equal(unverified.isSuperAdmin, false);
   assert.equal(unverified.tier, 'FREE');
 
-  const verified = resolveEntitlement({
+  const verifiedWithoutClaim = resolveEntitlement({
     uid: 'legacy-v',
     email: LEGACY_ADMIN_EMAIL,
     emailVerified: true,
     role: 'admin',
   });
-  assert.equal(verified.isOwner, true);
-  assert.equal(verified.tier, 'OWNER_LIFETIME');
+  assert.equal(verifiedWithoutClaim.isOwner, false);
+  assert.equal(verifiedWithoutClaim.isSuperAdmin, false);
+  assert.equal(verifiedWithoutClaim.tier, 'FREE');
+
+  const withExplicitSuperAdminClaim = resolveEntitlement({
+    uid: 'legacy-claim',
+    email: LEGACY_ADMIN_EMAIL,
+    emailVerified: true,
+    role: 'SUPER_ADMIN',
+    customClaimRole: 'SUPER_ADMIN',
+    customClaimEntitlement: 'OWNER_LIFETIME',
+  });
+  assert.equal(withExplicitSuperAdminClaim.isOwner, true);
+  assert.equal(withExplicitSuperAdminClaim.isSuperAdmin, true);
+  assert.equal(withExplicitSuperAdminClaim.tier, 'OWNER_LIFETIME');
 });
 
 test('isSuperAdminRole identifies SUPER_ADMIN claims and role variants', () => {

@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/scoring.test.ts src/lib/questionValidator.test.ts src/lib/learningEngine.test.ts server/security.test.ts src/lib/entitlements.test.ts"
+    "test": "tsx --test src/lib/scoring.test.ts src/lib/questionValidator.test.ts src/lib/learningEngine.test.ts server/security.test.ts src/lib/entitlements.test.ts server/v42Regression.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

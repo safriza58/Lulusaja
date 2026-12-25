@@ -78,11 +78,10 @@ export function isAdminIdentity(
   roleClaim?: string
 ): boolean {
   if (roleClaim === 'SUPER_ADMIN' || adminClaim === true) {
-    return emailVerified;
+    return true;
   }
   if (!emailVerified) return false;
-  const lower = email.toLowerCase();
-  return lower === PRIMARY_OWNER_EMAIL.toLowerCase() || lower === INITIAL_ADMIN_EMAIL.toLowerCase();
+  return email.trim().toLowerCase() === PRIMARY_OWNER_EMAIL.toLowerCase();
 }
 
 export function isPrimaryOwnerClaimOrVerified(
@@ -95,12 +94,13 @@ export function isPrimaryOwnerClaimOrVerified(
     return true;
   }
   if (!emailVerified) return false;
-  return email.toLowerCase() === PRIMARY_OWNER_EMAIL.toLowerCase();
+  return email.trim().toLowerCase() === PRIMARY_OWNER_EMAIL.toLowerCase();
 }
 
 /**
  * Verifies a Firebase ID token using firebase-admin (no IAM role required).
- * Reads custom claims set by Admin SDK when present; never trusts client-supplied roles or emails.
+ * Uses verified server-side custom claims as the authoritative permission source.
+ * Never trusts client-supplied roles or emails, and never promotes ordinary admins to SUPER_ADMIN.
  */
 export async function verifyBearerIdToken(token: string): Promise<VerifiedAuthUser | null> {
   const auth = getAdminAuth();
@@ -121,7 +121,8 @@ export async function verifyBearerIdToken(token: string): Promise<VerifiedAuthUs
       entitlementClaim
     );
     const isAdmin = isAdminIdentity(email, emailVerified, adminClaim, roleClaim);
-    const isSuperAdmin = isPrimaryOwner || (emailVerified && roleClaim === 'SUPER_ADMIN') || isAdmin;
+    // Ordinary admins (admin: true without role: 'SUPER_ADMIN') must NEVER become SUPER_ADMIN.
+    const isSuperAdmin = isPrimaryOwner || roleClaim === 'SUPER_ADMIN';
 
     const firebaseMeta = (decoded.firebase || {}) as { sign_in_provider?: string };
     const claimTier = decoded.subscriptionTier;

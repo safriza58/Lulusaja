@@ -37,12 +37,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isPrimaryOwner() || (isVerified() && (
-        request.auth.token.admin == true ||
-        request.auth.token.role == 'SUPER_ADMIN' ||
-        request.auth.token.email == 'safrizalalal58@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      ));
+      return isPrimaryOwner() || (
+        isSignedIn() && (
+          request.auth.token.admin == true ||
+          request.auth.token.role == 'SUPER_ADMIN' ||
+          (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+        )
+      );
     }
 
     function isValidUserProfile(data) {

@@ -111,14 +111,12 @@ export function resolveEntitlement(
 ): ResolvedEntitlement {
   const emailLower = (identity?.email || '').trim().toLowerCase();
   const hasOwnerClaim =
-    identity?.customClaimRole === 'SUPER_ADMIN' ||
+    identity?.customClaimRole === 'SUPER_ADMIN' &&
     identity?.customClaimEntitlement === 'OWNER_LIFETIME';
   const isOwner = Boolean(
     identity &&
       (hasOwnerClaim ||
-        (identity.emailVerified &&
-          (emailLower === PRIMARY_OWNER_EMAIL.toLowerCase() ||
-            emailLower === LEGACY_ADMIN_EMAIL.toLowerCase())))
+        (identity.emailVerified && emailLower === PRIMARY_OWNER_EMAIL.toLowerCase()))
   );
   const isSuperAdmin = Boolean(
     identity && (isOwner || isSuperAdminRole(identity.role, identity.customClaimRole))

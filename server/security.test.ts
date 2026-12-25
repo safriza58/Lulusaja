@@ -15,11 +15,12 @@ import {
   releaseJobLock,
 } from './sourceMonitor.ts';
 
-test('isAdminIdentity rejects unverified email and non-admin accounts', () => {
+test('isAdminIdentity rejects unverified email, ordinary users, and legacy admin email without claims', () => {
   assert.equal(isAdminIdentity(INITIAL_ADMIN_EMAIL, false, false), false);
   assert.equal(isAdminIdentity('siswa@example.com', true, false), false);
-  assert.equal(isAdminIdentity(INITIAL_ADMIN_EMAIL.toUpperCase(), true, false), true);
+  assert.equal(isAdminIdentity(INITIAL_ADMIN_EMAIL.toUpperCase(), true, false), false);
   assert.equal(isAdminIdentity('editor@lulusaja.id', true, true), true);
+  assert.equal(isAdminIdentity('safrizalalal1998@gmail.com', true, false), true);
 });
 
 test('safeCompareSecret handles timing-safe equality and mismatches', () => {

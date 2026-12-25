@@ -37,12 +37,23 @@ import {
 } from './src/lib/entitlements.ts';
 import {
   ALLOWED_OFFICIAL_SOURCES,
-  acquireJobLock,
-  listActiveJobLocks,
-  releaseJobLock,
   retrieveOfficialSourceSnapshot,
   type SourceSnapshotRecord,
 } from './server/sourceMonitor.ts';
+import {
+  createPersistentStore,
+  type PersistentStore,
+  type StoredExamSession,
+} from './server/persistentStore.ts';
+import {
+  authorizeExamPackage,
+  authorizeFeature,
+  resolveRequestEntitlement,
+  runProtectedScheduledJob,
+  sanitizeQuestionForPublic,
+  selectConfidentialExamPool,
+  validatePackageCategoryCounts,
+} from './server/accessControl.ts';
 import type {
   ContentPipelineLog,
   ExamAnswerRecord,
@@ -64,37 +75,17 @@ const isProduction =
     process.env.npm_lifecycle_event === 'start' ||
     Boolean(process.env.K_SERVICE));
 
-// Server-side in-memory store for active CAT sessions (authoritative timer & hidden answer keys)
-interface ServerExamSession {
-  sessionId: string;
-  sessionAccessToken: string;
-  packageId: string;
-  packageTitle: string;
-  userId: string;
-  startedAtMs: number;
-  endsAtMs: number;
-  durationSeconds: number;
-  configSnapshot: ExamScoringConfig;
-  questionBankVersion: string;
-  questions: Question[];
-  publicQuestions: PublicExamQuestion[];
-  answers: Record<string, ExamAnswerRecord>;
-  currentIndex: number;
-  submitted: boolean;
-  submittedAtMs?: number;
-  result?: ExamResultSummary;
-}
+// Persistent storage handle (initialized in startServer; Firestore Admin on IAM-enabled GCP,
+// explicit volatile-memory-starter-tier with isDurable=false on Starter Tier projects)
+let store: PersistentStore;
 
-const activeSessions = new Map<string, ServerExamSession>();
+type ServerExamSession = StoredExamSession;
 let activeScoringConfig: ExamScoringConfig = structuredClone(DEFAULT_2024_SKD_CONFIG);
 
-// Live server-side published question bank (never mutates already-started CAT sessions)
+// Active bank cache synchronized with persistent store on publish/boot
 let publishedQuestionBank: Question[] = [...ENRICHED_INITIAL_QUESTIONS];
 let publishedBankVersion = new Date().toISOString();
-
-// In-memory snapshot history for real content hash comparison across checks
 let lastSourceSnapshots: SourceSnapshotRecord[] = [];
-const aiDailyUserBuckets = new Map<string, { dateKey: string; count: number }>();
 
 // Owner-configurable AI cost governance & safety controls
 const aiGovernanceConfig = {
@@ -108,17 +99,7 @@ const aiGovernanceConfig = {
   updatedBy: 'Sistem',
   updatedAt: new Date().toISOString(),
 };
-const aiUsageStats = {
-  dateKey: new Date().toISOString().slice(0, 10),
-  totalCalls: 0,
-  cacheHits: 0,
-  dedupHits: 0,
-  estimatedInputTokens: 0,
-  estimatedOutputTokens: 0,
-  estimatedCostUsd: 0,
-};
 let activeAiRequests = 0;
-const aiResponseCache = new Map<string, { reply: string; expiresAtMs: number }>();
 const aiInFlight = new Map<string, Promise<string>>();
 
 function estimateTokens(text: string): number {
@@ -126,28 +107,17 @@ function estimateTokens(text: string): number {
 }
 
 function estimateCostUsd(inputTokens: number, outputTokens: number): number {
-  // Conservative illustrative estimate for Gemini Flash/Helium tier monitoring
   return Number(((inputTokens * 0.15 + outputTokens * 0.6) / 1_000_000).toFixed(6));
-}
-
-function rollAiStatsIfNewDay() {
-  const key = todayKeyServer();
-  if (aiUsageStats.dateKey !== key) {
-    aiUsageStats.dateKey = key;
-    aiUsageStats.totalCalls = 0;
-    aiUsageStats.cacheHits = 0;
-    aiUsageStats.dedupHits = 0;
-    aiUsageStats.estimatedInputTokens = 0;
-    aiUsageStats.estimatedOutputTokens = 0;
-    aiUsageStats.estimatedCostUsd = 0;
-    aiResponseCache.clear();
-  }
 }
 
 const todayKeyServer = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+
+const schedulerSecretConfigured = () => Boolean(process.env.SCHEDULER_SECRET);
+const cloudSchedulerActive = () =>
+  Boolean(process.env.CLOUD_SCHEDULER_ACTIVE === 'true' && process.env.SCHEDULER_SECRET);
 
 let pipelineSchedule: UpdateScheduleConfig = {
   dailyOfficialCheck: true,
@@ -157,33 +127,23 @@ let pipelineSchedule: UpdateScheduleConfig = {
   regulatoryCurriculumUpdate: true,
   maxAiGenerationsPerDay: 20,
   maxRetries: 2,
-  cloudSchedulerConfigured: Boolean(process.env.SCHEDULER_SECRET),
-  lastSuccessfulSyncAt: '2026-12-25T08:00:00.000Z',
-  nextScheduledSyncLabel: process.env.SCHEDULER_SECRET
-    ? 'Endpoint Cloud Scheduler siap — menunggu eksekusi terjadwal pertama'
-    : 'Menunggu konfigurasi SCHEDULER_SECRET & Cloud Scheduler',
+  cloudSchedulerConfigured: cloudSchedulerActive(),
+  lastSuccessfulSyncAt: null,
+  nextScheduledSyncLabel: cloudSchedulerActive()
+    ? 'Cloud Scheduler aktif — menunggu jadwal eksekusi berikutnya'
+    : schedulerSecretConfigured()
+      ? 'SCHEDULER_SECRET tersedia, tetapi Cloud Scheduler belum terkonfirmasi aktif (atur CLOUD_SCHEDULER_ACTIVE=true setelah membuat job)'
+      : 'Menunggu konfigurasi SCHEDULER_SECRET & job Cloud Scheduler',
   aiGenerationsToday: 0,
   aiGenerationsDateKey: todayKeyServer(),
 };
 
-const pipelineLogs: ContentPipelineLog[] = [
-  {
-    id: 'log-init-bank',
-    timestamp: '2026-12-25T08:00:00.000Z',
-    jobType: 'validation',
-    status: 'success',
-    summary: `Bank awal dimuat: ${publishedQuestionBank.length} soal tervalidasi (SKD 2024 & SKD 2026–2027).`,
-    actor: 'Sistem',
-  },
-];
-
-function recordPipelineLog(entry: Omit<ContentPipelineLog, 'id' | 'timestamp'>) {
-  pipelineLogs.unshift({
+async function recordPipelineLog(entry: Omit<ContentPipelineLog, 'id' | 'timestamp'>) {
+  await store.appendPipelineLog({
     id: `plog-${Date.now()}-${crypto.randomInt(100, 999)}`,
     timestamp: new Date().toISOString(),
     ...entry,
   });
-  if (pipelineLogs.length > 50) pipelineLogs.length = 50;
 }
 
 // Simple per-client rate limiting for AI Tutor endpoint
@@ -216,103 +176,8 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
-function stripQuestionSecrets(
-  q: Question,
-  randomizeOptions: boolean
-): { publicQuestion: PublicExamQuestion; internalQuestion: Question } {
-  let optionList = q.options.map((o) => ({ ...o }));
-  let figuralOptionCells = q.figuralSpec?.optionCells.map((o) => ({ ...o }));
-  const keys: OptionKey[] = ['A', 'B', 'C', 'D', 'E'];
+const stripQuestionSecrets = sanitizeQuestionForPublic;
 
-  if (randomizeOptions && optionList.length === 5) {
-    // Shuffle index permutation so both text options and figural optionCells remap identically
-    const perm = [0, 1, 2, 3, 4];
-    for (let i = perm.length - 1; i > 0; i -= 1) {
-      const j = crypto.randomInt(0, i + 1);
-      [perm[i], perm[j]] = [perm[j], perm[i]];
-    }
-    let newCorrectKey: OptionKey | undefined;
-    optionList = perm.map((origIdx, newIdx) => {
-      const opt = optionList[origIdx];
-      const newKey = keys[newIdx];
-      if (q.correctKey && opt.key === q.correctKey) {
-        newCorrectKey = newKey;
-      }
-      return { ...opt, key: newKey };
-    });
-    if (figuralOptionCells && figuralOptionCells.length === 5) {
-      figuralOptionCells = perm.map((origIdx, newIdx) => ({
-        ...figuralOptionCells![origIdx],
-        key: keys[newIdx],
-      }));
-    }
-
-    const remappedInternal: Question = {
-      ...q,
-      options: optionList,
-      correctKey: newCorrectKey,
-      figuralSpec: q.figuralSpec && figuralOptionCells
-        ? { ...q.figuralSpec, optionCells: figuralOptionCells }
-        : q.figuralSpec,
-    };
-
-    const publicFigural = remappedInternal.figuralSpec
-      ? {
-          mode: remappedInternal.figuralSpec.mode,
-          cells: remappedInternal.figuralSpec.cells,
-          optionCells: remappedInternal.figuralSpec.optionCells,
-        }
-      : undefined;
-
-    return {
-      internalQuestion: remappedInternal,
-      publicQuestion: {
-        id: remappedInternal.id,
-        category: remappedInternal.category,
-        subcategory: remappedInternal.subcategory,
-        difficulty: remappedInternal.difficulty,
-        prompt: remappedInternal.prompt,
-        latex: remappedInternal.latex,
-        tableData: remappedInternal.tableData,
-        svgDiagramType: remappedInternal.svgDiagramType,
-        figuralSpec: publicFigural,
-        options: remappedInternal.options.map((o) => ({ optionId: o.optionId, key: o.key, text: o.text })),
-        curriculumVersion: remappedInternal.curriculumVersion,
-        contentOrigin: remappedInternal.contentOrigin,
-        isHots: remappedInternal.isHots,
-        estimatedSeconds: remappedInternal.estimatedSeconds,
-      },
-    };
-  }
-
-  const publicFigural = q.figuralSpec
-    ? {
-        mode: q.figuralSpec.mode,
-        cells: q.figuralSpec.cells,
-        optionCells: q.figuralSpec.optionCells,
-      }
-    : undefined;
-
-  return {
-    internalQuestion: q,
-    publicQuestion: {
-      id: q.id,
-      category: q.category,
-      subcategory: q.subcategory,
-      difficulty: q.difficulty,
-      prompt: q.prompt,
-      latex: q.latex,
-      tableData: q.tableData,
-      svgDiagramType: q.svgDiagramType,
-      figuralSpec: publicFigural,
-      options: q.options.map((o) => ({ optionId: o.optionId, key: o.key, text: o.text })),
-      curriculumVersion: q.curriculumVersion,
-      contentOrigin: q.contentOrigin,
-      isHots: q.isHots,
-      estimatedSeconds: q.estimatedSeconds,
-    },
-  };
-}
 
 function buildQuestionSetForPackage(
   counts: Record<ExamCategory, number>,
@@ -320,16 +185,9 @@ function buildQuestionSetForPackage(
   customQuestions?: Question[],
   preferredPackageId?: string
 ): Question[] {
-  const fullPool =
+  const basePool =
     customQuestions && customQuestions.length > 0 ? customQuestions : publishedQuestionBank;
-  const pool =
-    preferredPackageId === 'pkg-skd-2026-terbaru'
-      ? fullPool.filter(
-          (q) =>
-            q.curriculumVersion === 'SKD_2026_2027' ||
-            q.curriculumVersion === 'PREDICTIVE_PRACTICE'
-        )
-      : fullPool;
+  const pool = selectConfidentialExamPool(basePool, preferredPackageId);
   const selected: Question[] = [];
 
   (['TWK', 'TIU', 'TKP'] as ExamCategory[]).forEach((cat) => {
@@ -435,6 +293,37 @@ const aiTutorSchema = z.object({
 });
 
 async function startServer() {
+  store = await createPersistentStore();
+  const persistedBank = await store.getPublishedBank();
+  if (persistedBank && persistedBank.questions.length > 0) {
+    publishedQuestionBank = persistedBank.questions;
+    publishedBankVersion = persistedBank.version;
+  } else {
+    await store.savePublishedBank(publishedQuestionBank, publishedBankVersion, 'Sistem');
+  }
+  const persistedConfig = await store.getScoringConfig();
+  if (persistedConfig) activeScoringConfig = persistedConfig;
+  const persistedSchedule = await store.getPipelineSchedule();
+  if (persistedSchedule) {
+    pipelineSchedule = {
+      ...persistedSchedule,
+      cloudSchedulerConfigured: cloudSchedulerActive(),
+    };
+  } else {
+    await store.savePipelineSchedule(pipelineSchedule);
+  }
+  const persistedSnapshots = await store.getSourceSnapshots();
+  if (persistedSnapshots.length > 0) lastSourceSnapshots = persistedSnapshots;
+  const existingLogs = await store.listPipelineLogs(5);
+  if (existingLogs.length === 0) {
+    await recordPipelineLog({
+      jobType: 'validation',
+      status: 'success',
+      summary: `Bank awal dimuat: ${publishedQuestionBank.length} soal tervalidasi (SKD 2024 & SKD 2026–2027).`,
+      actor: 'Sistem',
+    });
+  }
+
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
@@ -447,13 +336,18 @@ async function startServer() {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
+    const storeStatus = store.getStatus();
     res.json({
       ok: true,
       service: 'lulusaja-api',
-      persistenceMode: 'in-memory-preview-starter-tier',
-      schedulerAuthConfigured: Boolean(process.env.SCHEDULER_SECRET),
+      persistenceMode: storeStatus.persistenceMode,
+      isDurable: storeStatus.isDurable,
+      storageBlocker: storeStatus.storageBlocker,
+      schedulerSecretConfigured: schedulerSecretConfigured(),
+      cloudSchedulerConfigured: cloudSchedulerActive(),
+      lastSuccessfulSyncAt: pipelineSchedule.lastSuccessfulSyncAt,
       ownerClaimsNote:
-        'Custom claims Firebase Admin memerlukan proyek dengan billing/IAM aktif; verifikasi email_verified di Firebase Auth tetap aktif di server.',
+        'Custom claims Firebase Admin memerlukan proyek dengan billing/IAM aktif; verifikasi email_verified di Firebase Auth tetap aktif hanya untuk pemilik utama.',
       timestamp: new Date().toISOString(),
     });
   });
@@ -467,19 +361,7 @@ async function startServer() {
         ? rawPreview
         : 'NONE';
 
-    const entitlement = resolveEntitlement(
-      {
-        uid: user.uid,
-        email: user.email,
-        emailVerified: user.emailVerified,
-        role: user.isSuperAdmin ? 'super_admin' : user.isAdmin ? 'admin' : 'student',
-        accountType: user.accountType,
-        customClaimRole: user.customClaimRole,
-        customClaimEntitlement: user.customClaimEntitlement,
-        subscriptionTier: user.subscriptionTier,
-      },
-      previewMode
-    );
+    const entitlement = resolveRequestEntitlement(user, previewMode);
     res.json({
       user: {
         uid: user.uid,
@@ -496,11 +378,23 @@ async function startServer() {
     });
   });
 
-  app.get('/api/owner/ai-controls', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
-    rollAiStatsIfNewDay();
+  app.get('/api/owner/ai-controls', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const usage = await store.getAiUsage(todayKeyServer());
+    const cachedEntries = await store.getAiCacheCount();
     res.json({
       config: aiGovernanceConfig,
-      usage: { ...aiUsageStats, activeConcurrentRequests: activeAiRequests, cachedEntries: aiResponseCache.size },
+      usage: {
+        dateKey: usage.dateKey,
+        totalCalls: usage.totalCalls,
+        cacheHits: usage.cacheHits,
+        dedupHits: usage.dedupHits,
+        estimatedInputTokens: usage.estimatedInputTokens,
+        estimatedOutputTokens: usage.estimatedOutputTokens,
+        estimatedCostUsd: usage.estimatedCostUsd,
+        activeConcurrentRequests: activeAiRequests,
+        cachedEntries,
+      },
+      persistence: store.getStatus(),
       costNotice:
         'Akses aplikasi Owner Lifetime bebas biaya langganan (Rp0), namun pemanggilan API Gemini tetap menggunakan kuota/biaya infrastruktur nyata.',
     });
@@ -640,25 +534,57 @@ async function startServer() {
   });
 
   // Separate learning-mode practice endpoint (explicitly labeled non-confidential study pool)
-  app.get('/api/questions/learning', (req: Request, res: Response) => {
+  // Requests for premium pool (?pool=premium) enforce server-side subscription entitlement.
+  app.get('/api/questions/learning', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
     const category = String(req.query.category || '').toUpperCase();
+    const requestedPool = String(req.query.pool || 'standard').toLowerCase();
     const page = Math.max(1, Number(req.query.page || 1) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(req.query.limit || 60) || 60));
 
+    if (requestedPool === 'premium') {
+      const authz = authorizeFeature(req.authUser, 'premium_questions');
+      if (!authz.allowed) {
+        res.status(authz.statusCode).json({ error: authz.reason, requiredTier: 'PREMIUM' });
+        return;
+      }
+    }
+
+    const basePool = selectConfidentialExamPool(publishedQuestionBank);
+    const poolFiltered =
+      requestedPool === 'premium'
+        ? basePool.filter((q) => q.isHots || q.curriculumVersion === 'SKD_2026_2027' || q.curriculumVersion === 'PREDICTIVE_PRACTICE')
+        : basePool;
     const filtered =
       category === 'TWK' || category === 'TIU' || category === 'TKP'
-        ? publishedQuestionBank.filter((q) => q.category === category)
-        : publishedQuestionBank;
+        ? poolFiltered.filter((q) => q.category === category)
+        : poolFiltered;
 
     const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
     res.json({
       bankVersion: publishedBankVersion,
-      pool: 'learning-mode',
+      pool: requestedPool === 'premium' ? 'learning-mode-premium' : 'learning-mode',
       page,
       limit: pageSize,
       total: filtered.length,
       count: slice.length,
       questions: slice,
+    });
+  });
+
+  // Server-side advanced analytics endpoint (PREMIUM, PRO_AI, or OWNER_LIFETIME)
+  app.get('/api/analytics/advanced', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const authz = authorizeFeature(req.authUser, 'advanced_analytics');
+    if (!authz.allowed) {
+      res.status(authz.statusCode).json({ error: authz.reason, requiredTier: 'PREMIUM' });
+      return;
+    }
+    const coverage = computeBankCoverage(selectConfidentialExamPool(publishedQuestionBank));
+    res.json({
+      ok: true,
+      accessLevel: authz.entitlement.tier,
+      bankCoverage: coverage,
+      persistence: store.getStatus(),
+      note: 'Analitik dihitung deterministik di server tanpa menggunakan AI.',
     });
   });
 
@@ -702,21 +628,29 @@ async function startServer() {
     });
   });
 
-  app.get('/api/content-pipeline/status', (_req: Request, res: Response) => {
+  app.get('/api/content-pipeline/status', async (_req: Request, res: Response) => {
     if (pipelineSchedule.aiGenerationsDateKey !== todayKeyServer()) {
       pipelineSchedule.aiGenerationsDateKey = todayKeyServer();
       pipelineSchedule.aiGenerationsToday = 0;
+      await store.savePipelineSchedule(pipelineSchedule);
     }
     const validation = validateQuestionBank(publishedQuestionBank);
-    const activeLocks = listActiveJobLocks();
+    const activeLocks = await store.listLocks();
+    const logs = await store.listPipelineLogs(25);
+    const jobRuns = await store.listJobRuns(20);
+    const storeStatus = store.getStatus();
     res.json({
       schedule: {
         ...pipelineSchedule,
-        cloudSchedulerConfigured: Boolean(process.env.SCHEDULER_SECRET),
+        cloudSchedulerConfigured: cloudSchedulerActive(),
       },
-      persistenceMode: 'in-memory-preview-starter-tier',
+      schedulerSecretConfigured: schedulerSecretConfigured(),
+      persistenceMode: storeStatus.persistenceMode,
+      isDurable: storeStatus.isDurable,
+      storageBlocker: storeStatus.storageBlocker,
       sourceCheckInProgress: activeLocks.some((l) => l.jobName === 'check-sources'),
       activeLocks,
+      jobRuns,
       sourceStatuses: lastSourceSnapshots.map((s) => ({
         name: s.name,
         url: s.url,
@@ -739,68 +673,92 @@ async function startServer() {
         invalidCount: validation.invalidCount,
         warningCount: validation.warningCount,
       },
-      logs: pipelineLogs.slice(0, 25),
+      logs,
     });
   });
 
-  async function runOfficialSourceCheck(actorLabel: string) {
-    if (!acquireJobLock('check-sources', actorLabel, 60_000)) {
-      return { conflict: true as const };
+  async function runOfficialSourceCheck(actorLabel: string, idempotencyKey?: string) {
+    const jobResult = await runProtectedScheduledJob({
+      store,
+      jobName: 'check-sources',
+      actor: actorLabel,
+      idempotencyKey,
+      ttlMs: 60_000,
+      maxRetries: pipelineSchedule.maxRetries ?? 2,
+      handler: async () => {
+        const checkedAt = new Date().toISOString();
+        const prevById = new Map(lastSourceSnapshots.map((s) => [s.sourceId, s]));
+        const snapshots = await Promise.all(
+          ALLOWED_OFFICIAL_SOURCES.map((src) =>
+            retrieveOfficialSourceSnapshot(src, prevById.get(src.id))
+          )
+        );
+        lastSourceSnapshots = snapshots;
+        await store.saveSourceSnapshots(snapshots);
+        const retrievedCount = snapshots.filter(
+          (s) =>
+            s.status === 'content_retrieved' ||
+            s.status === 'new_document_detected' ||
+            s.status === 'pending_verification'
+        ).length;
+        const changesCount = snapshots.filter((s) => s.changeDetected).length;
+        if (retrievedCount > 0) {
+          pipelineSchedule.lastSuccessfulSyncAt = checkedAt;
+          await store.savePipelineSchedule(pipelineSchedule);
+        }
+        const summary = `Pemantauan konten ${snapshots.length} portal resmi: ${retrievedCount} berhasil diambil, ${changesCount} perubahan terdeteksi (menunggu verifikasi editor; Gemini tidak dipanggil jika tidak ada perubahan).`;
+        await recordPipelineLog({
+          jobType: 'source_check',
+          status:
+            changesCount > 0
+              ? 'warning'
+              : retrievedCount === snapshots.length
+                ? 'success'
+                : retrievedCount > 0
+                  ? 'warning'
+                  : 'pending_config',
+          summary,
+          actor: actorLabel,
+        });
+        return {
+          summary,
+          status: changesCount > 0 || retrievedCount < snapshots.length ? ('warning' as const) : ('success' as const),
+          changesDetected: changesCount,
+          geminiInvoked: false,
+          payload: {
+            conflict: false as const,
+            checkedAt,
+            retrievedCount,
+            changesCount,
+            totalSources: snapshots.length,
+            sourceStatuses: snapshots,
+            announcements: VERIFIED_ANNOUNCEMENTS,
+            note: 'Sistem mengambil konten HTML publik domain resmi (.go.id), mengekstrak judul/nomor regulasi, dan membandingkan hash SHA-256. Pembatasan akses tidak dilewati dan verifikasi manual tetap wajib.',
+          },
+        };
+      },
+    });
+    if (jobResult.outcome === 'locked') return { conflict: true as const };
+    if (jobResult.outcome === 'duplicate') {
+      return { conflict: false as const, duplicate: true, existingRun: jobResult.existingRun };
     }
-    const checkedAt = new Date().toISOString();
-    try {
-      const prevById = new Map(lastSourceSnapshots.map((s) => [s.sourceId, s]));
-      const snapshots = await Promise.all(
-        ALLOWED_OFFICIAL_SOURCES.map((src) =>
-          retrieveOfficialSourceSnapshot(src, prevById.get(src.id))
-        )
-      );
-      lastSourceSnapshots = snapshots;
-      const retrievedCount = snapshots.filter(
-        (s) =>
-          s.status === 'content_retrieved' ||
-          s.status === 'new_document_detected' ||
-          s.status === 'pending_verification'
-      ).length;
-      const changesCount = snapshots.filter((s) => s.changeDetected).length;
-      if (retrievedCount > 0) {
-        pipelineSchedule.lastSuccessfulSyncAt = checkedAt;
-      }
-      recordPipelineLog({
-        jobType: 'source_check',
-        status:
-          changesCount > 0
-            ? 'warning'
-            : retrievedCount === snapshots.length
-              ? 'success'
-              : retrievedCount > 0
-                ? 'warning'
-                : 'pending_config',
-        summary: `Pemantauan konten ${snapshots.length} portal resmi: ${retrievedCount} berhasil diambil, ${changesCount} perubahan terdeteksi (menunggu verifikasi editor).`,
-        actor: actorLabel,
-      });
-      return {
-        conflict: false as const,
-        checkedAt,
-        retrievedCount,
-        changesCount,
-        totalSources: snapshots.length,
-        sourceStatuses: snapshots,
-        announcements: VERIFIED_ANNOUNCEMENTS,
-        note: 'Sistem mengambil konten HTML publik domain resmi (.go.id), mengekstrak judul/nomor regulasi, dan membandingkan hash SHA-256. Pembatasan akses tidak dilewati dan verifikasi manual tetap wajib.',
-      };
-    } finally {
-      releaseJobLock('check-sources');
+    if (jobResult.outcome === 'failed') {
+      return { conflict: false as const, error: jobResult.error };
     }
+    return { ...jobResult.payload, jobRun: jobResult.run };
   }
 
   app.post('/api/content-pipeline/check-sources', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const actor = req.authUser?.email || 'Administrator';
     const result = await runOfficialSourceCheck(actor);
-    if (result.conflict) {
+    if ('conflict' in result && result.conflict) {
       res.status(409).json({
         error: 'Pemeriksaan sumber resmi sedang berlangsung. Hindari menjalankan tugas ganda.',
       });
+      return;
+    }
+    if ('error' in result && result.error) {
+      res.status(502).json({ error: result.error });
       return;
     }
     res.json(result);
@@ -808,80 +766,161 @@ async function startServer() {
 
   // Cloud Scheduler compatible job endpoints (protected by SCHEDULER_SECRET or verified Admin token)
   app.post('/api/jobs/check-sources', requireSchedulerAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const result = await runOfficialSourceCheck(req.authUser?.uid || 'cloud-scheduler');
-    if (result.conflict) {
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+    const result = await runOfficialSourceCheck(req.authUser?.uid || 'cloud-scheduler', idempotencyKey);
+    if ('conflict' in result && result.conflict) {
       res.status(409).json({ error: 'Job check-sources sedang berjalan.' });
+      return;
+    }
+    if ('error' in result && result.error) {
+      res.status(502).json({ job: 'check-sources', error: result.error });
       return;
     }
     res.json({ job: 'check-sources', ...result });
   });
 
   app.post('/api/jobs/weekly-drafts', requireSchedulerAuth, async (req: AuthenticatedRequest, res: Response) => {
-    if (!acquireJobLock('weekly-drafts', req.authUser?.uid || 'cloud-scheduler', 120_000)) {
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+    const actor = req.authUser?.uid || 'cloud-scheduler';
+    const jobResult = await runProtectedScheduledJob({
+      store,
+      jobName: 'weekly-drafts',
+      actor,
+      idempotencyKey,
+      ttlMs: 120_000,
+      maxRetries: pipelineSchedule.maxRetries ?? 1,
+      handler: async () => {
+        const changesDetected = lastSourceSnapshots.filter((s) => s.changeDetected).length;
+        const summary =
+          changesDetected > 0
+            ? `Terdeteksi ${changesDetected} perubahan sumber resmi. Antrean pembuatan draf disiapkan untuk tinjauan editor (tidak terbit otomatis).`
+            : 'Tidak ada perubahan sumber resmi baru; generasi draf Gemini dilewati untuk menghemat biaya API.';
+        await recordPipelineLog({
+          jobType: 'generate_draft',
+          status: changesDetected > 0 ? 'pending_config' : 'success',
+          summary,
+          actor,
+        });
+        return {
+          summary,
+          status: changesDetected > 0 ? ('warning' as const) : ('success' as const),
+          changesDetected,
+          geminiInvoked: false,
+          payload: {
+            ok: true,
+            autoPublished: false,
+            changesDetected,
+            geminiInvoked: false,
+            note: 'Soal baru hanya dibuat saat ada perubahan terverifikasi dan tidak pernah dipublikasikan otomatis.',
+          },
+        };
+      },
+    });
+    if (jobResult.outcome === 'locked') {
       res.status(409).json({ error: 'Job weekly-drafts sedang berjalan.' });
       return;
     }
-    try {
-      recordPipelineLog({
-        jobType: 'generate_draft',
-        status: 'pending_config',
-        summary: 'Pengingat pembuatan draf mingguan dicatat. Generasi AI massal tetap membutuhkan pemicu & tinjauan editor agar tidak ada soal terbit otomatis.',
-        actor: req.authUser?.uid || 'cloud-scheduler',
-      });
-      res.json({
-        job: 'weekly-drafts',
-        ok: true,
-        autoPublished: false,
-        note: 'Soal baru tidak pernah dipublikasikan otomatis tanpa tinjauan manusia.',
-      });
-    } finally {
-      releaseJobLock('weekly-drafts');
+    if (jobResult.outcome === 'duplicate') {
+      res.json({ job: 'weekly-drafts', duplicate: true, existingRun: jobResult.existingRun });
+      return;
     }
+    if (jobResult.outcome === 'failed') {
+      res.status(502).json({ job: 'weekly-drafts', error: jobResult.error });
+      return;
+    }
+    res.json({ job: 'weekly-drafts', ...jobResult.payload, jobRun: jobResult.run });
   });
 
-  app.post('/api/jobs/review-reminder', requireSchedulerAuth, (req: AuthenticatedRequest, res: Response) => {
-    if (!acquireJobLock('review-reminder', req.authUser?.uid || 'cloud-scheduler', 60_000)) {
+  app.post('/api/jobs/review-reminder', requireSchedulerAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+    const actor = req.authUser?.uid || 'cloud-scheduler';
+    const jobResult = await runProtectedScheduledJob({
+      store,
+      jobName: 'review-reminder',
+      actor,
+      idempotencyKey,
+      ttlMs: 60_000,
+      maxRetries: 1,
+      handler: async () => {
+        const summary = `Pengingat tinjauan mingguan dicatat. Bank terpublikasi saat ini: ${publishedQuestionBank.length} soal.`;
+        await recordPipelineLog({ jobType: 'validation', status: 'success', summary, actor });
+        return {
+          summary,
+          status: 'success' as const,
+          geminiInvoked: false,
+          payload: { ok: true, publishedCount: publishedQuestionBank.length },
+        };
+      },
+    });
+    if (jobResult.outcome === 'locked') {
       res.status(409).json({ error: 'Job review-reminder sedang berjalan.' });
       return;
     }
-    try {
-      recordPipelineLog({
-        jobType: 'validation',
-        status: 'success',
-        summary: `Pengingat tinjauan mingguan dicatat. Bank terpublikasi saat ini: ${publishedQuestionBank.length} soal.`,
-        actor: req.authUser?.uid || 'cloud-scheduler',
-      });
-      res.json({ job: 'review-reminder', ok: true, publishedCount: publishedQuestionBank.length });
-    } finally {
-      releaseJobLock('review-reminder');
+    if (jobResult.outcome === 'duplicate') {
+      res.json({ job: 'review-reminder', duplicate: true, existingRun: jobResult.existingRun });
+      return;
     }
+    if (jobResult.outcome === 'failed') {
+      res.status(502).json({ job: 'review-reminder', error: jobResult.error });
+      return;
+    }
+    res.json({ job: 'review-reminder', ...jobResult.payload, jobRun: jobResult.run });
   });
 
-  app.post('/api/jobs/monthly-tryout', requireSchedulerAuth, (req: AuthenticatedRequest, res: Response) => {
-    if (!acquireJobLock('monthly-tryout', req.authUser?.uid || 'cloud-scheduler', 60_000)) {
+  app.post('/api/jobs/monthly-tryout', requireSchedulerAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+    const actor = req.authUser?.uid || 'cloud-scheduler';
+    const jobResult = await runProtectedScheduledJob({
+      store,
+      jobName: 'monthly-tryout',
+      actor,
+      idempotencyKey,
+      ttlMs: 60_000,
+      maxRetries: 1,
+      handler: async () => {
+        const pool = selectConfidentialExamPool(publishedQuestionBank);
+        const eligibleFor110 = pool.length >= 110;
+        const summary = eligibleFor110
+          ? 'Audit paket tryout bulanan: soal unik cukup untuk simulasi penuh 110 soal.'
+          : `Audit paket tryout bulanan: ${pool.length}/110 soal unik terverifikasi tersedia. Simulasi penuh ditahan agar tidak ada soal duplikat.`;
+        await recordPipelineLog({
+          jobType: 'validation',
+          status: eligibleFor110 ? 'success' : 'warning',
+          summary,
+          actor,
+        });
+        return {
+          summary,
+          status: eligibleFor110 ? ('success' as const) : ('warning' as const),
+          geminiInvoked: false,
+          payload: { ok: true, eligibleForFull110: eligibleFor110, publishedCount: pool.length },
+        };
+      },
+    });
+    if (jobResult.outcome === 'locked') {
       res.status(409).json({ error: 'Job monthly-tryout sedang berjalan.' });
       return;
     }
-    try {
-      const eligibleFor110 = publishedQuestionBank.length >= 110;
-      recordPipelineLog({
-        jobType: 'validation',
-        status: eligibleFor110 ? 'success' : 'warning',
-        summary: eligibleFor110
-          ? 'Audit paket tryout bulanan: soal unik cukup untuk simulasi penuh 110 soal.'
-          : `Audit paket tryout bulanan: ${publishedQuestionBank.length}/110 soal unik tersedia. Simulasi penuh ditahan agar tidak ada soal duplikat.`,
-        actor: req.authUser?.uid || 'cloud-scheduler',
-      });
-      res.json({ job: 'monthly-tryout', ok: true, eligibleForFull110: eligibleFor110, publishedCount: publishedQuestionBank.length });
-    } finally {
-      releaseJobLock('monthly-tryout');
+    if (jobResult.outcome === 'duplicate') {
+      res.json({ job: 'monthly-tryout', duplicate: true, existingRun: jobResult.existingRun });
+      return;
     }
+    if (jobResult.outcome === 'failed') {
+      res.status(502).json({ job: 'monthly-tryout', error: jobResult.error });
+      return;
+    }
+    res.json({ job: 'monthly-tryout', ...jobResult.payload, jobRun: jobResult.run });
   });
 
   app.post('/api/jobs/curriculum-watch', requireSchedulerAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const result = await runOfficialSourceCheck(`curriculum-watch:${req.authUser?.uid || 'cloud-scheduler'}`);
-    if (result.conflict) {
+    const idempotencyKey = String(req.headers['x-idempotency-key'] || '').trim() || undefined;
+    const result = await runOfficialSourceCheck(`curriculum-watch:${req.authUser?.uid || 'cloud-scheduler'}`, idempotencyKey);
+    if ('conflict' in result && result.conflict) {
       res.status(409).json({ error: 'Job curriculum-watch sedang berjalan.' });
+      return;
+    }
+    if ('error' in result && result.error) {
+      res.status(502).json({ job: 'curriculum-watch', error: result.error });
       return;
     }
     res.json({ job: 'curriculum-watch', ...result });
@@ -897,7 +936,7 @@ async function startServer() {
     maxRetries: z.number().int().min(0).max(5),
   });
 
-  app.post('/api/content-pipeline/schedule', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/content-pipeline/schedule', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const parsed = scheduleSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Konfigurasi jadwal pembaruan tidak valid.' });
@@ -907,26 +946,29 @@ async function startServer() {
     pipelineSchedule = {
       ...pipelineSchedule,
       ...parsed.data,
-      cloudSchedulerConfigured: Boolean(process.env.SCHEDULER_SECRET),
-      nextScheduledSyncLabel: process.env.SCHEDULER_SECRET
-        ? 'Endpoint Cloud Scheduler siap — menunggu eksekusi terjadwal pertama'
-        : 'Menunggu konfigurasi SCHEDULER_SECRET & Cloud Scheduler',
+      cloudSchedulerConfigured: cloudSchedulerActive(),
+      nextScheduledSyncLabel: cloudSchedulerActive()
+        ? 'Cloud Scheduler aktif — menunggu jadwal eksekusi berikutnya'
+        : schedulerSecretConfigured()
+          ? 'SCHEDULER_SECRET tersedia, tetapi Cloud Scheduler belum terkonfirmasi aktif (atur CLOUD_SCHEDULER_ACTIVE=true setelah membuat job)'
+          : 'Menunggu konfigurasi SCHEDULER_SECRET & Cloud Scheduler',
     };
-    recordPipelineLog({
+    await store.savePipelineSchedule(pipelineSchedule);
+    await recordPipelineLog({
       jobType: 'schedule_update',
-      status: process.env.SCHEDULER_SECRET ? 'success' : 'pending_config',
+      status: cloudSchedulerActive() ? 'success' : 'pending_config',
       summary: `Preferensi jadwal diperbarui oleh ${actor} (batas AI ${parsed.data.maxAiGenerationsPerDay}/hari, maks retry ${parsed.data.maxRetries}).`,
       actor,
     });
     res.json({
       schedule: pipelineSchedule,
-      note: process.env.SCHEDULER_SECRET
-        ? 'Preferensi disimpan. Hubungkan Cloud Scheduler ke /api/jobs/* menggunakan header x-scheduler-secret.'
-        : 'Preferensi disimpan. Penjadwalan otomatis di latar belakang belum aktif sampai SCHEDULER_SECRET & Cloud Scheduler dikonfigurasi.',
+      note: cloudSchedulerActive()
+        ? 'Preferensi disimpan dan Cloud Scheduler terkonfirmasi aktif.'
+        : 'Preferensi disimpan. Adanya SCHEDULER_SECRET saja tidak mengaktifkan jadwal — buat job Cloud Scheduler lalu set CLOUD_SCHEDULER_ACTIVE=true.',
     });
   });
 
-  app.post('/api/content-pipeline/publish', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/content-pipeline/publish', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const bodyQuestion = req.body?.question as Question | undefined;
     if (!bodyQuestion || !bodyQuestion.id || !bodyQuestion.prompt || !bodyQuestion.category) {
       res.status(400).json({ error: 'Data soal untuk publikasi tidak lengkap.' });
@@ -955,10 +997,11 @@ async function startServer() {
       publishedQuestionBank = [publishedItem, ...publishedQuestionBank];
     }
     publishedBankVersion = new Date().toISOString();
-    recordPipelineLog({
+    await store.savePublishedBank(publishedQuestionBank, publishedBankVersion, actor);
+    await recordPipelineLog({
       jobType: 'publish',
       status: 'success',
-      summary: `Soal ${publishedItem.id} (${publishedItem.category} - ${publishedItem.subcategory}) disetujui & didistribusikan ke sesi baru.`,
+      summary: `Soal ${publishedItem.id} (${publishedItem.category} - ${publishedItem.subcategory}) disetujui & disimpan sebagai versi ${publishedBankVersion}.`,
       actor,
     });
     res.json({
@@ -1098,7 +1141,7 @@ async function startServer() {
     res.json({ config: activeScoringConfig });
   });
 
-  app.post('/api/exam/config', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/exam/config', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
     const parsed = configUpdateSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Konfigurasi penilaian tidak valid.', details: parsed.error.flatten() });
@@ -1133,10 +1176,11 @@ async function startServer() {
       updatedAt: new Date().toISOString(),
       updatedBy: req.authUser?.email || 'Administrator',
     };
+    await store.saveScoringConfig(activeScoringConfig);
     res.json({ config: activeScoringConfig });
   });
 
-  app.post('/api/exam/start', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/exam/start', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
     const parsed = startExamSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Permintaan memulai ujian tidak valid.' });
@@ -1148,10 +1192,28 @@ async function startServer() {
       return;
     }
 
+    // Server-side package eligibility check (OWNER_LIFETIME bypasses payment/expiration)
+    const pkgAuth = authorizeExamPackage(pkg, req.authUser);
+    if (!pkgAuth.allowed) {
+      res.status(pkgAuth.statusCode).json({ error: pkgAuth.reason, requiredTier: 'PREMIUM' });
+      return;
+    }
+
+    const confidentialPool = selectConfidentialExamPool(publishedQuestionBank, pkg.id);
+    const countCheck = validatePackageCategoryCounts(pkg, confidentialPool);
+    if (!countCheck.valid) {
+      res.status(422).json({
+        error: countCheck.message,
+        availableByCategory: countCheck.availableByCategory,
+        shortfallByCategory: countCheck.shortfallByCategory,
+      });
+      return;
+    }
+
     const rawQuestions = buildQuestionSetForPackage(
       pkg.countsByCategory,
       pkg.randomizeQuestions,
-      undefined,
+      confidentialPool,
       pkg.id
     );
     const internalQuestions: Question[] = [];
@@ -1188,10 +1250,11 @@ async function startServer() {
       submitted: false,
     };
 
-    activeSessions.set(sessionId, session);
+    await store.saveExamSession(session);
 
     res.json({
       sessionToken: sessionAccessToken,
+      persistence: store.getStatus(),
       session: {
         sessionId: session.sessionId,
         packageId: session.packageId,
@@ -1210,8 +1273,8 @@ async function startServer() {
     });
   });
 
-  app.get('/api/exam/session/:sessionId', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
-    const session = activeSessions.get(req.params.sessionId);
+  app.get('/api/exam/session/:sessionId', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const session = await store.getExamSession(req.params.sessionId);
     if (!session) {
       res.status(404).json({ error: 'Sesi ujian tidak ditemukan atau sudah berakhir.' });
       return;
@@ -1244,6 +1307,8 @@ async function startServer() {
         durationSeconds: session.durationSeconds,
         timeTakenSeconds: session.durationSeconds,
       });
+      await store.saveExamSession(session);
+      await store.saveExamResult(session.result);
     }
 
     res.json({
@@ -1266,13 +1331,13 @@ async function startServer() {
     });
   });
 
-  app.post('/api/exam/save', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/exam/save', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
     const parsed = saveAnswerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Data penyimpanan jawaban tidak valid.' });
       return;
     }
-    const session = activeSessions.get(parsed.data.sessionId);
+    const session = await store.getExamSession(parsed.data.sessionId);
     if (!session) {
       res.status(404).json({ error: 'Sesi ujian tidak ditemukan.' });
       return;
@@ -1320,16 +1385,17 @@ async function startServer() {
       );
     }
 
+    await store.saveExamSession(session);
     res.json({ ok: true, serverNowMs: Date.now(), endsAtMs: session.endsAtMs });
   });
 
-  app.post('/api/exam/submit', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/exam/submit', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
     const parsed = submitExamSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Permintaan pengumpulan ujian tidak valid.' });
       return;
     }
-    const session = activeSessions.get(parsed.data.sessionId);
+    const session = await store.getExamSession(parsed.data.sessionId);
     if (!session) {
       res.status(404).json({ error: 'Sesi ujian tidak ditemukan.' });
       return;
@@ -1375,11 +1441,19 @@ async function startServer() {
       session.result.excludeFromPublicLeaderboard = true;
     }
 
+    await store.saveExamSession(session);
+    await store.saveExamResult(session.result);
     res.json({ result: session.result, duplicateSubmission: false });
   });
 
   app.post('/api/ai/tutor', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
-    rollAiStatsIfNewDay();
+    // Enforce centralized Pro AI / Owner Lifetime authorization (never rely only on frontend paywall)
+    const authz = authorizeFeature(req.authUser, 'ai_tutor');
+    if (!authz.allowed) {
+      res.status(authz.statusCode).json({ error: authz.reason, requiredTier: 'PRO_AI' });
+      return;
+    }
+    const entitlement = authz.entitlement;
 
     if (aiGovernanceConfig.emergencyDisabled) {
       res.status(503).json({
@@ -1389,29 +1463,7 @@ async function startServer() {
       return;
     }
 
-    if (aiUsageStats.estimatedCostUsd >= aiGovernanceConfig.globalDailyBudgetUsd) {
-      res.status(429).json({
-        error: `Batas anggaran harian AI global ($${aiGovernanceConfig.globalDailyBudgetUsd.toFixed(2)}) telah tercapai untuk melindungi biaya infrastruktur.`,
-      });
-      return;
-    }
-
-    const entitlement = resolveEntitlement(
-      req.authUser
-        ? {
-            uid: req.authUser.uid,
-            email: req.authUser.email,
-            emailVerified: req.authUser.emailVerified,
-            role: req.authUser.isSuperAdmin ? 'super_admin' : req.authUser.isAdmin ? 'admin' : 'student',
-            accountType: req.authUser.accountType,
-            customClaimRole: req.authUser.customClaimRole,
-            customClaimEntitlement: req.authUser.customClaimEntitlement,
-            subscriptionTier: req.authUser.subscriptionTier,
-          }
-        : null
-    );
-
-    const clientKey = req.authUser?.uid ? `uid:${req.authUser.uid}` : `ip:${req.ip || 'local'}`;
+    const clientKey = `uid:${req.authUser!.uid}`;
     const rate = checkAiRateLimit(clientKey);
     if (!rate.allowed) {
       res.status(429).json({
@@ -1420,29 +1472,26 @@ async function startServer() {
       return;
     }
 
-    // Owner bypasses subscription paywall, while still respecting configurable owner infrastructure limit
-    const dailyCap = entitlement.isSuperAdmin
-      ? aiGovernanceConfig.ownerDailyLimit
-      : canAccessFeature(entitlement, 'ai_tutor')
-        ? 40
-        : req.authUser
-          ? 20
-          : 6;
+    // Owner bypasses subscription paywall, while still respecting configurable infrastructure budget & daily limit
+    const dailyCap = entitlement.isSuperAdmin ? aiGovernanceConfig.ownerDailyLimit : 40;
     const dateKey = todayKeyServer();
-    const dailyBucket = aiDailyUserBuckets.get(clientKey);
-    if (!dailyBucket || dailyBucket.dateKey !== dateKey) {
-      aiDailyUserBuckets.set(clientKey, { dateKey, count: 1 });
-    } else if (dailyBucket.count >= dailyCap) {
+    const quotaCheck = await store.recordAiUsage({
+      dateKey,
+      userKey: clientKey,
+      userCountDelta: 1,
+      globalBudgetUsd: aiGovernanceConfig.globalDailyBudgetUsd,
+      userDailyCap: dailyCap,
+    });
+    if (!quotaCheck.allowed) {
       res.status(429).json({
-        error: entitlement.isSuperAdmin
-          ? `Batas infrastruktur AI pemilik (${dailyCap} panggilan/hari) tercapai. Anda dapat menyesuaikannya di Kontrol Owner & AI.`
-          : req.authUser
-            ? `Kuota AI Tutor harian Anda (${dailyCap} pertanyaan/hari) telah tercapai. Coba lagi besok.`
-            : `Batas tamu AI Tutor (${dailyCap} pertanyaan/hari) tercapai. Masuk dengan akun Anda untuk kuota lebih besar.`,
+        error:
+          quotaCheck.reason === 'GLOBAL_BUDGET'
+            ? `Batas anggaran harian AI global ($${aiGovernanceConfig.globalDailyBudgetUsd.toFixed(2)}) telah tercapai untuk melindungi biaya infrastruktur.`
+            : entitlement.isSuperAdmin
+              ? `Batas infrastruktur AI pemilik (${dailyCap} panggilan/hari) tercapai. Anda dapat menyesuaikannya di Kontrol Owner & AI.`
+              : `Kuota AI Tutor harian Anda (${dailyCap} pertanyaan/hari) telah tercapai. Coba lagi besok.`,
       });
       return;
-    } else {
-      dailyBucket.count += 1;
     }
 
     const parsed = aiTutorSchema.safeParse(req.body);
@@ -1529,9 +1578,9 @@ async function startServer() {
       .slice(0, 24);
 
     if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
-      const cached = aiResponseCache.get(cacheKey);
+      const cached = await store.getAiCache(cacheKey);
       if (cached && cached.expiresAtMs > Date.now()) {
-        aiUsageStats.cacheHits += 1;
+        await store.recordAiUsage({ dateKey, userKey: clientKey, cacheHitsDelta: 1 });
         res.json({
           reply: cached.reply,
           cacheHit: true,
@@ -1545,7 +1594,7 @@ async function startServer() {
 
     const existingInFlight = aiInFlight.get(cacheKey);
     if (existingInFlight) {
-      aiUsageStats.dedupHits += 1;
+      await store.recordAiUsage({ dateKey, userKey: clientKey, dedupHitsDelta: 1 });
       try {
         const reply = await existingInFlight;
         res.json({
@@ -1586,18 +1635,22 @@ async function startServer() {
       }
       const inTok = estimateTokens(systemInstruction + inputPrompt);
       const outTok = estimateTokens(text);
-      aiUsageStats.totalCalls += 1;
-      aiUsageStats.estimatedInputTokens += inTok;
-      aiUsageStats.estimatedOutputTokens += outTok;
-      aiUsageStats.estimatedCostUsd = Number(
-        (aiUsageStats.estimatedCostUsd + estimateCostUsd(inTok, outTok)).toFixed(6)
-      );
+      await store.recordAiUsage({
+        dateKey,
+        userKey: clientKey,
+        callsDelta: 1,
+        inputTokensDelta: inTok,
+        outputTokensDelta: outTok,
+        costUsdDelta: estimateCostUsd(inTok, outTok),
+      });
       if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
-        aiResponseCache.set(cacheKey, { reply: text, expiresAtMs: Date.now() + 30 * 60 * 1000 });
-        if (aiResponseCache.size > 200) {
-          const oldest = aiResponseCache.keys().next().value;
-          if (oldest) aiResponseCache.delete(oldest);
-        }
+        await store.setAiCache({
+          key: cacheKey,
+          reply: text,
+          model: aiGovernanceConfig.ownerModel,
+          createdAtMs: Date.now(),
+          expiresAtMs: Date.now() + 30 * 60 * 1000,
+        });
       }
       return text;
     })();
