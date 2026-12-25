@@ -38,6 +38,12 @@ import type {
 import { formatDurationMMSS } from '../lib/scoring';
 import { MathFormula } from './MathFormula';
 import { QuestionDiagram } from './QuestionDiagram';
+import {
+  authorizedFetch,
+  getExamSessionToken,
+  removeExamSessionToken,
+  saveExamSessionToken,
+} from '../lib/apiClient';
 
 interface CatSimulationViewProps {
   packages: ExamPackage[];
@@ -81,14 +87,14 @@ export function CatSimulationView({
       setResult(null);
       autoSubmittedRef.current = false;
       try {
-        const res = await fetch('/api/exam/start', {
+        const res = await authorizedFetch('/api/exam/start', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ packageId, userId }),
+          body: JSON.stringify({ packageId }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Gagal memulai sesi CAT.');
         const s = data.session as ExamSessionState & { serverNowMs: number };
+        if (data.sessionToken) saveExamSessionToken(s.sessionId, String(data.sessionToken));
         setServerOffsetMs(s.serverNowMs - Date.now());
         setSession(s);
         localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, s.sessionId);
@@ -115,9 +121,11 @@ export function CatSimulationView({
     let active = true;
     (async () => {
       try {
-        const res = await fetch(`/api/exam/session/${savedId}`);
+        const sessionToken = getExamSessionToken(savedId);
+        const res = await authorizedFetch(`/api/exam/session/${savedId}`, {}, sessionToken);
         if (!res.ok) {
           localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+          removeExamSessionToken(savedId);
           return;
         }
         const data = await res.json();
@@ -125,6 +133,7 @@ export function CatSimulationView({
         const s = data.session as ExamSessionState & { serverNowMs: number };
         if (s.submitted && data.result) {
           localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+          removeExamSessionToken(savedId);
           setResult(data.result);
           return;
         }
@@ -133,6 +142,7 @@ export function CatSimulationView({
         setRemainingSeconds(Math.max(0, Math.round((s.endsAtMs - s.serverNowMs) / 1000)));
       } catch {
         localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+        removeExamSessionToken(savedId);
       }
     })();
     return () => {
@@ -145,14 +155,19 @@ export function CatSimulationView({
     setSubmitting(true);
     setConfirmOpen(false);
     try {
-      const res = await fetch('/api/exam/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId: session.sessionId }),
-      });
+      const sessionToken = getExamSessionToken(session.sessionId);
+      const res = await authorizedFetch(
+        '/api/exam/submit',
+        {
+          method: 'POST',
+          body: JSON.stringify({ sessionId: session.sessionId }),
+        },
+        sessionToken
+      );
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal mengumpulkan ujian.');
       localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+      removeExamSessionToken(session.sessionId);
       setSession(null);
       setResult(data.result);
       onResultCompleted(data.result);
@@ -208,18 +223,22 @@ export function CatSimulationView({
 
     setSavingStatus('saving');
     try {
-      const res = await fetch('/api/exam/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: session.sessionId,
-          questionId,
-          selectedKey,
-          uncertain,
-          timeSpentSeconds: newAnswer.timeSpentSeconds,
-          currentIndex: nextIndex ?? session.currentIndex,
-        }),
-      });
+      const sessionToken = getExamSessionToken(session.sessionId);
+      const res = await authorizedFetch(
+        '/api/exam/save',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sessionId: session.sessionId,
+            questionId,
+            selectedKey,
+            uncertain,
+            timeSpentSeconds: newAnswer.timeSpentSeconds,
+            currentIndex: nextIndex ?? session.currentIndex,
+          }),
+        },
+        sessionToken
+      );
       if (res.ok) {
         const data = await res.json();
         setServerOffsetMs(data.serverNowMs - Date.now());

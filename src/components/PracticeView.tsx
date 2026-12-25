@@ -31,9 +31,10 @@ interface PracticeViewProps {
   onReportQuestion: (questionId: string, reason: string) => void;
   initialCategory?: 'ALL' | ExamCategory;
   initialQuestionId?: string;
+  initialPreset?: PracticePreset;
 }
 
-type PracticePreset =
+export type PracticePreset =
   | 'all'
   | 'skd_2024'
   | 'skd_2026'
@@ -67,8 +68,9 @@ export function PracticeView({
   onReportQuestion,
   initialCategory = 'ALL',
   initialQuestionId,
+  initialPreset = 'all',
 }: PracticeViewProps) {
-  const [preset, setPreset] = useState<PracticePreset>('all');
+  const [preset, setPreset] = useState<PracticePreset>(initialPreset);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | ExamCategory>(initialCategory);
   const [curriculumFilter, setCurriculumFilter] = useState<'ALL' | CurriculumVersion>('ALL');
   const [difficultyFilter, setDifficultyFilter] = useState<string>('ALL');

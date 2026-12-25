@@ -1,6 +1,10 @@
 import { useState } from 'react';
-import { X, LogIn, Mail, ArrowRight, Shield } from 'lucide-react';
-import { signInWithGoogle, resetPasswordByEmail } from '../lib/firebase';
+import { X, LogIn, Mail, ArrowRight, Shield, Lock } from 'lucide-react';
+import {
+  signInWithGoogle,
+  signInWithEmailPassword,
+  resetPasswordByEmail,
+} from '../lib/firebase';
 
 interface AuthModalProps {
   open: boolean;
@@ -17,7 +21,9 @@ export function AuthModal({
 }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [mode, setMode] = useState<'main' | 'reset'>('main');
+  const [mode, setMode] = useState<'main' | 'email' | 'reset'>('main');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [resetEmail, setResetEmail] = useState('');
   const [resetDone, setResetDone] = useState(false);
 
@@ -36,6 +42,33 @@ export function AuthModal({
         setError('Jendela login Google ditutup sebelum selesai.');
       } else {
         setError('Login Google belum dapat diselesaikan. Anda tetap dapat masuk menggunakan mode belajar tamu.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleEmailLogin(e: React.FormEvent) {
+    e.preventDefault();
+    if (!email.trim() || !password) {
+      setError('Masukkan email dan kata sandi terlebih dahulu.');
+      return;
+    }
+    setError('');
+    setLoading(true);
+    try {
+      const user = await signInWithEmailPassword(email.trim(), password);
+      setPassword('');
+      onSuccessMessage(`Berhasil masuk sebagai ${user.displayName || user.email}.`);
+      onClose();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('auth/operation-not-allowed')) {
+        setError('Penyedia Email/Password belum diaktifkan di Firebase Console. Aktifkan di menu Authentication > Sign-in method.');
+      } else if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password') || msg.includes('auth/user-not-found')) {
+        setError('Email atau kata sandi tidak sesuai.');
+      } else {
+        setError('Gagal masuk dengan Email dan Kata Sandi. Periksa koneksi atau konfigurasi Firebase.');
       }
     } finally {
       setLoading(false);
@@ -84,13 +117,13 @@ export function AuthModal({
           <span className="font-bold text-lg text-navy-900 dark:text-white">LulusAja</span>
         </div>
 
-        {mode === 'main' ? (
+        {mode === 'main' && (
           <>
             <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
               Masuk ke Ruang Belajarmu
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-              Sinkronkan riwayat simulasi, Buku Kesalahan, bookmark soal, dan progres belajar lintas perangkat menggunakan akun Google.
+              Sinkronkan riwayat simulasi, Buku Kesalahan, dan progres belajar lintas perangkat menggunakan Firebase Authentication.
             </p>
 
             {error && (
@@ -112,6 +145,18 @@ export function AuthModal({
             <button
               type="button"
               onClick={() => {
+                setMode('email');
+                setError('');
+              }}
+              className="w-full flex items-center justify-center gap-2.5 rounded-lg bg-navy-900 hover:bg-blue-950 px-4 py-3 text-sm font-semibold text-white transition-colors mb-3"
+            >
+              <Mail className="h-4 w-4" />
+              Masuk dengan Email & Kata Sandi
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 onContinueAsGuest();
                 onClose();
               }}
@@ -121,27 +166,106 @@ export function AuthModal({
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-2">
+            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
               <div className="flex items-start gap-2">
                 <Shield className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                 <p>
-                  Login Google menggunakan Firebase Authentication. Jika ingin mengaktifkan login Email & Kata Sandi, administrator dapat menyalakannya dari Firebase Console.
+                  Akses pemilik platform dan peserta diverifikasi langsung melalui token Firebase Authentication. Kata sandi tidak pernah disimpan di kode aplikasi.
                 </p>
               </div>
+            </div>
+          </>
+        )}
+
+        {mode === 'email' && (
+          <>
+            <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
+              Masuk Email & Kata Sandi
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
+              Gunakan kredensial Firebase Authentication terdaftar (termasuk akses Super Admin / Pemilik).
+            </p>
+
+            {error && (
+              <div className="mb-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleEmailLogin} className="space-y-4">
+              <div>
+                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Alamat Email
+                </label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  Kata Sandi
+                </label>
+                <div className="relative">
+                  <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full rounded-lg bg-navy-900 hover:bg-blue-900 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white"
+              >
+                {loading ? 'Memverifikasi...' : 'Masuk Sekarang'}
+              </button>
+            </form>
+
+            <div className="mt-4 flex items-center justify-between text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('main');
+                  setError('');
+                }}
+                className="font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+              >
+                ← Pilihan lain
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setMode('reset');
+                  setResetEmail(email);
                   setError('');
                   setResetDone(false);
                 }}
-                className="font-semibold text-blue-700 dark:text-blue-400 hover:underline pl-6"
+                className="font-semibold text-blue-700 dark:text-blue-400 hover:underline"
               >
-                Lupa kata sandi akun email?
+                Lupa kata sandi?
               </button>
             </div>
           </>
-        ) : (
+        )}
+
+        {mode === 'reset' && (
           <>
             <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
               Reset Kata Sandi

@@ -9,6 +9,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
+import { authorizedFetch } from '../lib/apiClient';
 import type {
   ContentPipelineLog,
   CurriculumVersion,
@@ -133,11 +134,11 @@ export function QuestionUpdateCenter({
     setSourceChecking(true);
     setPipelineNotice('');
     try {
-      const res = await fetch('/api/content-pipeline/check-sources', { method: 'POST' });
+      const res = await authorizedFetch('/api/content-pipeline/check-sources', { method: 'POST' });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Gagal memeriksa sumber resmi.');
       setPipelineNotice(
-        `Pemeriksaan selesai: ${data.reachableCount}/${data.totalSources} portal resmi terjangkau. Isi regulasi baru tetap perlu verifikasi editor.`
+        `Pemantauan selesai: ${data.retrievedCount ?? 0}/${data.totalSources} portal berhasil diambil, ${data.changesCount ?? 0} perubahan terdeteksi.`
       );
       await refreshPipelineStatus();
     } catch (err) {
@@ -153,9 +154,8 @@ export function QuestionUpdateCenter({
     setSavingSchedule(true);
     setPipelineNotice('');
     try {
-      const res = await fetch('/api/content-pipeline/schedule', {
+      const res = await authorizedFetch('/api/content-pipeline/schedule', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           dailyOfficialCheck: pipelineSchedule.dailyOfficialCheck,
           weeklyQuestionGeneration: pipelineSchedule.weeklyQuestionGeneration,
@@ -180,10 +180,9 @@ export function QuestionUpdateCenter({
 
   async function handleApproveAndPublish(q: Question) {
     try {
-      const res = await fetch('/api/content-pipeline/publish', {
+      const res = await authorizedFetch('/api/content-pipeline/publish', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q, actor: actorName }),
+        body: JSON.stringify({ question: q }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -257,9 +256,8 @@ export function QuestionUpdateCenter({
     setGenLoading(true);
     setGenFeedback(null);
     try {
-      const res = await fetch('/api/admin/questions/generate', {
+      const res = await authorizedFetch('/api/admin/questions/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           category: genCategory,
           subcategory: genSubcategory,

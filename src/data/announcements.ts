@@ -5,14 +5,14 @@ export const VERIFIED_ANNOUNCEMENTS: OfficialAnnouncement[] = [
     id: 'ann-kepmen-674-2026',
     title: 'KepmenPANRB No. 674 Tahun 2026: Mekanisme Seleksi & Nilai Ambang Batas SKD CPNS TA 2026',
     category: 'Perubahan Regulasi',
-    sourceName: 'Kementerian PANRB',
-    sourceUrl: 'https://www.menpan.go.id/',
+    sourceName: 'Kementerian PANRB (JDIH)',
+    sourceUrl: 'https://jdih.menpan.go.id/',
     publicationDate: '2026-11-20',
     verifiedAt: '2026-12-25',
     isOfficialConfirmed: true,
     statusLabel: 'Terkonfirmasi Resmi',
     summary:
-      'Ambang batas formasi umum tetap TWK 65, TIU 80, dan TKP 166 (110 soal, 100 menit umum / 130 menit disabilitas sensorik netra). Pembaruan penekanan kisi-kisi mencakup Penalaran Induktif (TIU Verbal), Perbandingan Kuantitatif multi-data (TIU Numerik), Penalaran Matriks 3×3 (TIU Figural), serta Adaptasi & Etika TIK (TKP). Peserta juga dapat memilih menggunakan nilai SKD 2024 atau mengikuti SKD 2026 (bukan keduanya).',
+      'Ditetapkan 20 November 2026. Ambang batas umum: TWK 65, TIU 80, TKP 166 (110 soal, 100 menit umum / 130 menit disabilitas sensorik netra, maks 550). Cumlaude/Diaspora: kumulatif 311 (TIU 85). Disabilitas/Papua: kumulatif 286 (TIU 60). Memuat opsi memakai kembali nilai SKD 2024. Rincian perubahan redaksi per-submateri ditandai menunggu verifikasi langsung PDF resmi JDIH KemenPANRB.',
   },
   {
     id: 'ann-kepmen-321-2024',

@@ -16,6 +16,9 @@ import type {
   QuestionReportEntry,
 } from '../types';
 import { QuestionUpdateCenter } from './QuestionUpdateCenter';
+import { OwnerControlsPanel } from './OwnerControlsPanel';
+import { authorizedFetch } from '../lib/apiClient';
+import type { PreviewPlanMode, ResolvedEntitlement } from '../lib/entitlements';
 
 interface AdminDashboardViewProps {
   questions: Question[];
@@ -32,6 +35,11 @@ interface AdminDashboardViewProps {
   onUpdateScoringConfig: (config: ExamScoringConfig) => void;
   onAddSubcategory: (categoryId: ExamCategory, name: string) => void;
   onResolveReport: (reportId: string) => void;
+  entitlement?: ResolvedEntitlement;
+  ownerEmail?: string;
+  previewMode?: PreviewPlanMode;
+  onChangePreviewMode?: (mode: PreviewPlanMode) => void;
+  onOpenStudentMode?: () => void;
 }
 
 export function AdminDashboardView({
@@ -49,8 +57,13 @@ export function AdminDashboardView({
   onUpdateScoringConfig,
   onAddSubcategory,
   onResolveReport,
+  entitlement,
+  ownerEmail = '',
+  previewMode = 'NONE',
+  onChangePreviewMode,
+  onOpenStudentMode,
 }: AdminDashboardViewProps) {
-  const [tab, setTab] = useState<'overview' | 'updates' | 'scoring' | 'questions' | 'categories' | 'reports'>('overview');
+  const [tab, setTab] = useState<'overview' | 'owner' | 'updates' | 'scoring' | 'questions' | 'categories' | 'reports'>('overview');
   const [configDraft, setConfigDraft] = useState<ExamScoringConfig>(scoringConfig);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMessage, setConfigMessage] = useState('');
@@ -70,9 +83,8 @@ export function AdminDashboardView({
     setSavingConfig(true);
     setConfigMessage('');
     try {
-      const res = await fetch('/api/exam/config', {
+      const res = await authorizedFetch('/api/exam/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           year: Number(configDraft.year),
           label: configDraft.label,
@@ -236,6 +248,7 @@ export function AdminDashboardView({
 
   const tabs = [
     { id: 'overview', label: 'Ringkasan' },
+    ...(entitlement?.isSuperAdmin ? [{ id: 'owner' as const, label: 'Kontrol Owner & AI' }] : []),
     { id: 'updates', label: 'Pusat Pembaruan Soal' },
     { id: 'scoring', label: 'Mesin Skor' },
     { id: 'questions', label: 'Bank Soal' },
@@ -258,23 +271,44 @@ export function AdminDashboardView({
           </p>
           <h1 className="text-2xl font-bold text-navy-900 dark:text-white">Panel Admin LulusAja</h1>
         </div>
-        <div className="flex flex-wrap gap-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 p-1">
-          {tabs.map((t) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {onOpenStudentMode && (
             <button
-              key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
-                tab === t.id
-                  ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
+              onClick={onOpenStudentMode}
+              className="rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
             >
-              {t.label}
+              Mode Peserta
             </button>
-          ))}
+          )}
+          <div className="flex flex-wrap gap-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 p-1">
+            {tabs.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
+                  tab === t.id
+                    ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
+
+      {tab === 'owner' && entitlement?.isSuperAdmin && onChangePreviewMode && onOpenStudentMode && (
+        <OwnerControlsPanel
+          entitlement={entitlement}
+          ownerEmail={ownerEmail}
+          previewMode={previewMode}
+          onChangePreviewMode={onChangePreviewMode}
+          onOpenStudentMode={onOpenStudentMode}
+        />
+      )}
 
       {tab === 'overview' && (
         <div className="space-y-6">

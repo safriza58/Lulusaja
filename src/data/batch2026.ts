@@ -1,8 +1,8 @@
-import type { Question, SourceReference } from '../types';
+import type { Question, SourceReference } from '../types.ts';
 import {
   buildMatrixProgressionSpec,
   buildRotationSequenceSpec,
-} from '../lib/figuralEngine';
+} from '../lib/figuralEngine.ts';
 
 const REF_674_2026: SourceReference = {
   title: 'KepmenPANRB No. 674 Tahun 2026 tentang Mekanisme Seleksi & Ambang Batas SKD CPNS',

@@ -30,6 +30,8 @@ import type {
 } from '../types';
 import { computeMasteryStats, generateAdaptiveRecommendations } from '../lib/recommendations';
 import { formatDurationMMSS, sortLeaderboardEntries } from '../lib/scoring';
+import { OwnerProfileCard } from './OwnerControlsPanel';
+import type { ResolvedEntitlement } from '../lib/entitlements';
 
 // 1. Bank Soal
 export function QuestionBankView({
@@ -604,7 +606,15 @@ export function BookmarksView({
 }
 
 // 7. Paket Premium + Midtrans readiness check
-export function PricingView() {
+export function PricingView({
+  entitlement,
+  ownerEmail,
+  onOpenAdmin,
+}: {
+  entitlement?: ResolvedEntitlement;
+  ownerEmail?: string;
+  onOpenAdmin?: () => void;
+} = {}) {
   const [status, setStatus] = useState<{
     configured: boolean;
     mode: string;
@@ -618,6 +628,33 @@ export function PricingView() {
       .then((d) => setStatus(d))
       .catch(() => setStatus(null));
   }, []);
+
+  if (entitlement?.isSuperAdmin && !entitlement.isPreviewMode) {
+    return (
+      <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-navy-900 dark:text-white">
+              Status Akses Pemilik LulusAja
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+              Akun Anda memiliki akses penuh permanen tanpa memerlukan pembayaran atau langganan.
+            </p>
+          </div>
+          {onOpenAdmin && (
+            <button
+              type="button"
+              onClick={onOpenAdmin}
+              className="rounded-lg bg-navy-900 hover:bg-blue-900 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap"
+            >
+              Kelola Kontrol Admin & AI
+            </button>
+          )}
+        </div>
+        <OwnerProfileCard entitlement={entitlement} ownerEmail={ownerEmail || ''} />
+      </div>
+    );
+  }
 
   const plans = [
     {
@@ -719,6 +756,7 @@ export function PricingView() {
 // 8. Pengaturan
 export function SettingsView({
   profile,
+  entitlement,
   darkMode,
   notificationPrefs,
   onToggleDark,
@@ -728,6 +766,7 @@ export function SettingsView({
   onResetLocalData,
 }: {
   profile: UserProfileData;
+  entitlement?: ResolvedEntitlement;
   darkMode: boolean;
   notificationPrefs?: NotificationPreferences;
   onToggleDark: () => void;
@@ -768,6 +807,10 @@ export function SettingsView({
           Kelola profil belajar, target harian, privasi peringkat publik, serta tampilan aplikasi.
         </p>
       </div>
+
+      {entitlement?.isSuperAdmin && (
+        <OwnerProfileCard entitlement={entitlement} ownerEmail={profile.email} />
+      )}
 
       <form onSubmit={handleSubmit} className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

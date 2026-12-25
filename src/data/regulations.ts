@@ -29,7 +29,7 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
     durationMinutesNormal: 100,
     durationMinutesDisabilityNetra: 130,
     sourceNote:
-      'Terverifikasi melalui penelusuran web terhadap ringkasan JDIH KemenPANRB dan BKN; tautan mengarah ke portal resmi induk karena dokumen PDF langsung menggunakan redirect dinamis.',
+      'Terverifikasi dari direktori resmi BKN dan ringkasan JDIH KemenPANRB (2024-07-29). Tautan mengarah ke portal induk jdih.menpan.go.id karena file PDF langsung memakai URL dinamis; gunakan nomor keputusan untuk mencari salinan resmi.',
   },
   {
     id: 'reg-kepmenpanrb-674-2026',
@@ -39,25 +39,22 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
     issuer: 'Kementerian PANRB Republik Indonesia (ditetapkan oleh Menteri PANRB Rini Widyantini)',
     publicationDate: '2026-11-20',
     verifiedAt: '2026-12-25',
-    url: 'https://www.menpan.go.id/',
+    url: 'https://jdih.menpan.go.id/',
     status: 'Berlaku',
     curriculumVersion: 'SKD_2026_2027',
     summary:
-      'Mengatur mekanisme seleksi CPNS dan ambang batas SKD TA 2026–2027. Format tetap 110 soal (30 TWK, 35 TIU, 45 TKP), 100 menit (130 menit disabilitas sensorik netra), PG umum TWK 65 / TIU 80 / TKP 166 (maks 550), serta opsi pemakaian nilai SKD 2024. Kisi-kisi diperbarui pada penalaran induktif, perbandingan kuantitatif multi-data, penalaran matriks 3×3, empat konsensus kebangsaan, dan adaptasi TIK.',
+      'Mengatur mekanisme seleksi CPNS dan ambang batas SKD TA 2026 (110 soal: 30 TWK, 35 TIU, 45 TKP; 100 menit umum / 130 menit disabilitas sensorik netra; maks 550). PG Umum: TWK 65, TIU 80, TKP 166. Cumlaude/Diaspora: kumulatif 311, TIU 85. Disabilitas/Papua: kumulatif 286, TIU 60. Olahragawan berprestasi: nilai terendah pelamar kebutuhan khusus tersebut. Tersedia opsi memakai nilai SKD 2024 bagi pelamar memenuhi syarat.',
     keyChanges: [
-      'TWK: "Pilar Negara" dipertegas menjadi "Empat Konsensus Kebangsaan" (Pancasila, UUD 1945, NKRI, Bhinneka Tunggal Ika) serta Bahasa Indonesia EYD V & pemahaman bacaan.',
-      'TIU Verbal: Penambahan "Penalaran Induktif" menggantikan "Analogi Kata" pada kisi-kisi terbaru.',
-      'TIU Numerik: "Perbandingan Kuantitatif" diperluas mencakup 2–3 data serta variasi deret bentuk tabel.',
-      'TIU Figural: Penambahan "Penalaran Matriks 3×3" menggantikan "Ketidaksamaan Gambar".',
-      'TKP: Penekanan baru pada adaptasi, etika, dan keamanan pemanfaatan TIK di birokrasi modern.',
-      'Pelamar yang memenuhi syarat diberikan opsi memakai nilai SKD 2024 atau mengikuti SKD 2026 (salah satu saja).',
+      'Ambang batas kebutuhan umum & kebutuhan khusus terkonfirmasi dari publikasi KepmenPANRB No. 674 Tahun 2026 (ditetapkan 20 November 2026).',
+      'Opsi penggunaan kembali nilai SKD 2024 bagi peserta yang memenuhi persyaratan regulasi.',
+      'Rincian per-submateri baru (mis. Penalaran Induktif, Perbandingan Kuantitatif multi-data, Matriks 3×3, Adaptasi TIK) ditandai Menunggu Verifikasi PDF Resmi JDIH sebelum diklaim sebagai perubahan resmi penuh.',
     ],
     passingGradesUmum: { TWK: 65, TIU: 80, TKP: 166 },
     questionCounts: { TWK: 30, TIU: 35, TKP: 45 },
     durationMinutesNormal: 100,
     durationMinutesDisabilityNetra: 130,
     sourceNote:
-      'Terverifikasi melalui penelusuran web (tanggal penetapan 20 November 2026). Beberapa detail sub-materi kisi-kisi sekunder disarankan untuk dicocokkan langsung dengan salinan PDF resmi di jdih.menpan.go.id saat tersedia.',
+      'Nomor, tanggal penetapan (20 November 2026), ambang batas, jumlah soal, dan durasi terkonfirmasi melalui penelusuran web resmi/berita publik. Detail redaksi sub-materi kisi-kisi masih berstatus Pending Verification terhadap salinan PDF resmi 24 halaman di jdih.menpan.go.id.',
   },
 ];
 

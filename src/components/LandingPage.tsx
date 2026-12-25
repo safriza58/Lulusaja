@@ -193,7 +193,7 @@ export function LandingPage({
             <div className="lg:col-span-6 flex">
               <div className="w-full overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900">
                 <SafePhoto
-                  src="/src/assets/images/hero_cpns_learning_1798213369862.jpg"
+                  src="/src/assets/images/hero_cpns_learning_1798213369862.webp"
                   alt="Ruang belajar modern persiapan CPNS dan simulasi CAT LulusAja"
                   fallbackLabel="Ruang Belajar Persiapan CPNS LulusAja"
                   className="h-72 sm:h-96 lg:h-full w-full object-cover"
@@ -243,7 +243,7 @@ export function LandingPage({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               <div className="lg:col-span-5 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
                 <SafePhoto
-                  src="/src/assets/images/category_twk_visual_1798213372298.jpg"
+                  src="/src/assets/images/category_twk_visual_1798213372298.webp"
                   alt="Arsitektur pelayanan publik yang menggambarkan nilai kebangsaan dan integritas"
                   fallbackLabel="Wawasan Kebangsaan & Pelayanan Publik"
                   className="h-64 lg:h-full w-full object-cover"
@@ -297,7 +297,7 @@ export function LandingPage({
               </p>
               <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
                 <SafePhoto
-                  src="/src/assets/images/feature_cat_simulation_1798213369750.jpg"
+                  src="/src/assets/images/feature_cat_simulation_1798213369750.webp"
                   alt="Simulasi ujian CAT di meja belajar"
                   fallbackLabel="Simulasi CAT Terukur"
                   className="h-48 w-full object-cover"
@@ -431,7 +431,7 @@ export function LandingPage({
 
               <div className="lg:col-span-6 overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
                 <SafePhoto
-                  src="/src/assets/images/feature_study_modules_1798213372106.jpg"
+                  src="/src/assets/images/feature_study_modules_1798213372106.webp"
                   alt="Modul belajar terstruktur LulusAja"
                   fallbackLabel="Modul Digital Terstruktur"
                   className="h-64 lg:h-full w-full object-cover"

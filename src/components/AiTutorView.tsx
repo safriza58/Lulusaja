@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bot, Send, AlertCircle, BookOpen } from 'lucide-react';
 import type { OptionKey, Question } from '../types';
+import { authorizedFetch } from '../lib/apiClient';
 
 interface AiTutorViewProps {
   questions: Question[];
@@ -73,9 +74,8 @@ export function AiTutorView({
         .slice(-6)
         .map((m) => ({ role: m.role as 'user' | 'assistant', text: m.text }));
 
-      const res = await fetch('/api/ai/tutor', {
+      const res = await authorizedFetch('/api/ai/tutor', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: trimmed,
           actionType,

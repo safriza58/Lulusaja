@@ -31,11 +31,18 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == uid;
     }
 
+    function isPrimaryOwner() {
+      return (isSignedIn() && request.auth.token.role == 'SUPER_ADMIN' && request.auth.token.entitlement == 'OWNER_LIFETIME') ||
+        (isVerified() && request.auth.token.email == 'safrizalalal1998@gmail.com');
+    }
+
     function isAdmin() {
-      return isVerified() && (
+      return isPrimaryOwner() || (isVerified() && (
+        request.auth.token.admin == true ||
+        request.auth.token.role == 'SUPER_ADMIN' ||
         request.auth.token.email == 'safrizalalal58@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      ));
     }
 
     function isValidUserProfile(data) {
@@ -70,7 +77,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'userId', 'totalAnswered', 'totalCorrect', 'totalIncorrect',
           'completedModuleIds', 'bookmarkedQuestionIds', 'mistakeQuestionIds',
-          'unlockedBadges', 'updatedAt'
+          'unlockedBadges', 'onboarding', 'dailyChallenge', 'notifPrefs', 'updatedAt'
         ])
         && isValidId(data.userId)
         && data.totalAnswered is int && data.totalAnswered >= 0 && data.totalAnswered <= 1000000
@@ -80,7 +87,31 @@ service cloud.firestore {
         && (!('bookmarkedQuestionIds' in data) || (data.bookmarkedQuestionIds is list && data.bookmarkedQuestionIds.size() <= 200))
         && (!('mistakeQuestionIds' in data) || (data.mistakeQuestionIds is list && data.mistakeQuestionIds.size() <= 200))
         && (!('unlockedBadges' in data) || (data.unlockedBadges is list && data.unlockedBadges.size() <= 50))
+        && (!('onboarding' in data) || (data.onboarding is map && data.onboarding.keys().size() <= 16))
+        && (!('dailyChallenge' in data) || (data.dailyChallenge is map && data.dailyChallenge.keys().size() <= 10))
+        && (!('notifPrefs' in data) || (data.notifPrefs is map && data.notifPrefs.keys().size() <= 12))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPracticeAttemptDoc(data) {
+      return data.keys().hasAll([
+          'userId', 'questionId', 'category', 'subcategory', 'difficulty',
+          'selectedKey', 'earnedScore', 'maxScore', 'isCorrect', 'attemptedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'questionId', 'category', 'subcategory', 'difficulty',
+          'selectedKey', 'earnedScore', 'maxScore', 'isCorrect', 'attemptedAt'
+        ])
+        && isValidId(data.userId)
+        && data.questionId is string && data.questionId.size() >= 1 && data.questionId.size() <= 128
+        && data.category in ['TWK', 'TIU', 'TKP']
+        && data.subcategory is string && data.subcategory.size() <= 100
+        && data.difficulty in ['Pemula', 'Menengah', 'Lanjutan', 'Mahir']
+        && data.selectedKey in ['A', 'B', 'C', 'D', 'E']
+        && data.earnedScore is int && data.earnedScore >= 0 && data.earnedScore <= 10
+        && data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 10
+        && data.isCorrect is bool
+        && data.attemptedAt is string && data.attemptedAt.size() <= 64;
     }
 
     function isValidExamResult(data) {
@@ -181,7 +212,7 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Users collection (PII isolated to owner or admin)
+    // Users collection (PII isolated to owner or admin; primary owner protected against downgrade/delete)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
@@ -192,7 +223,10 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
-        isAdmin() || (
+        (isPrimaryOwner()) ||
+        (isAdmin()
+          && (!('email' in existing()) || existing().email != 'safrizalalal1998@gmail.com')
+          && incoming().role != 'super_admin') || (
           isVerified() && isOwner(userId)
           && incoming().uid == existing().uid
           && incoming().role == existing().role
@@ -205,7 +239,9 @@ service cloud.firestore {
           ])
         )
       );
-      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow delete: if isValidId(userId)
+        && (!('email' in existing()) || existing().email != 'safrizalalal1998@gmail.com')
+        && (isOwner(userId) || isAdmin());
     }
 
     // Learning progress (owner or admin)
@@ -224,11 +260,21 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'totalAnswered', 'totalCorrect', 'totalIncorrect',
             'completedModuleIds', 'bookmarkedQuestionIds', 'mistakeQuestionIds',
-            'unlockedBadges', 'updatedAt'
+            'unlockedBadges', 'onboarding', 'dailyChallenge', 'notifPrefs', 'updatedAt'
           ])
         )
       );
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Cross-device practice attempts subcollection (strictly owner-isolated)
+      match /attempts/{attemptId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create, update: if isValidId(userId) && isValidId(attemptId)
+          && isVerified() && isOwner(userId)
+          && isValidPracticeAttemptDoc(incoming())
+          && incoming().userId == request.auth.uid;
+        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // Exam results (owner or admin)
@@ -331,6 +377,33 @@ service cloud.firestore {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if isAdmin();
       allow write: if false;
+    }
+
+    // Verified official regulations & announcements (public read, admin-only write)
+    match /official_regulations/{regId} {
+      allow get: if isValidId(regId);
+      allow list: if true;
+      allow write: if isValidId(regId) && isAdmin();
+    }
+
+    match /verified_announcements/{announcementId} {
+      allow get: if isValidId(announcementId);
+      allow list: if true;
+      allow write: if isValidId(announcementId) && isAdmin();
+    }
+
+    // Pipeline schedules & execution logs (admin only)
+    match /update_schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isAdmin();
+      allow list: if isAdmin();
+      allow write: if isValidId(scheduleId) && isAdmin();
+    }
+
+    match /pipeline_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin();
+      allow update, delete: if false;
     }
   }
 }

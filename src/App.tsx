@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -16,11 +16,25 @@ import {
   auth,
   db,
   INITIAL_ADMIN_EMAIL,
+  PRIMARY_OWNER_EMAIL,
   OperationType,
   handleFirestoreError,
+  readVerifiedTokenClaims,
   signOutUser,
   testConnection,
 } from './lib/firebase';
+import {
+  resolveEntitlement,
+  type PreviewPlanMode,
+} from './lib/entitlements';
+import {
+  loadCrossDeviceLearningData,
+  mergeAttemptsUnique,
+  mergeResultsUnique,
+  syncExamResultRecord,
+  syncLearningProgressSummary,
+  syncPracticeAttempt,
+} from './lib/firestoreSync';
 import { DEFAULT_CATEGORIES } from './data/questionBank';
 import { ENRICHED_INITIAL_QUESTIONS } from './data/enrichedQuestionBank';
 import { INITIAL_EXAM_PACKAGES } from './data/packages';
@@ -55,15 +69,8 @@ import { LandingPage } from './components/LandingPage';
 import { AuthModal } from './components/AuthModal';
 import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
-import { PracticeView } from './components/PracticeView';
-import { CatSimulationView } from './components/CatSimulationView';
-import { ReviewView } from './components/ReviewView';
-import { MaterialsView } from './components/MaterialsView';
-import { AiTutorView } from './components/AiTutorView';
+import { PracticeView, type PracticePreset } from './components/PracticeView';
 import { OnboardingModal } from './components/OnboardingModal';
-import { DailyChallengeView } from './components/DailyChallengeView';
-import { MistakeNotebookView } from './components/MistakeNotebookView';
-import { CpnsInfoCenterView } from './components/CpnsInfoCenterView';
 import {
   AnalyticsView,
   BookmarksView,
@@ -74,7 +81,31 @@ import {
   SettingsView,
   TryoutsView,
 } from './components/SecondaryViews';
-import { AdminDashboardView } from './components/AdminDashboardView';
+
+const CatSimulationView = lazy(() =>
+  import('./components/CatSimulationView').then((m) => ({ default: m.CatSimulationView }))
+);
+const ReviewView = lazy(() =>
+  import('./components/ReviewView').then((m) => ({ default: m.ReviewView }))
+);
+const MaterialsView = lazy(() =>
+  import('./components/MaterialsView').then((m) => ({ default: m.MaterialsView }))
+);
+const AiTutorView = lazy(() =>
+  import('./components/AiTutorView').then((m) => ({ default: m.AiTutorView }))
+);
+const DailyChallengeView = lazy(() =>
+  import('./components/DailyChallengeView').then((m) => ({ default: m.DailyChallengeView }))
+);
+const MistakeNotebookView = lazy(() =>
+  import('./components/MistakeNotebookView').then((m) => ({ default: m.MistakeNotebookView }))
+);
+const CpnsInfoCenterView = lazy(() =>
+  import('./components/CpnsInfoCenterView').then((m) => ({ default: m.CpnsInfoCenterView }))
+);
+const AdminDashboardView = lazy(() =>
+  import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
 
 const STORAGE_KEYS = {
   darkMode: 'lulusaja_dark_mode',
@@ -129,9 +160,11 @@ export default function App() {
     readStorage(STORAGE_KEYS.darkMode, false)
   );
   const [view, setView] = useState<AppView>(() => {
+    if (window.location.pathname.startsWith('/admin')) return 'admin';
     const params = new URLSearchParams(window.location.search);
     return params.get('autostart') === '1' ? 'dashboard' : 'landing';
   });
+  const [previewMode, setPreviewMode] = useState<PreviewPlanMode>('NONE');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string>('');
 
@@ -139,6 +172,45 @@ export default function App() {
     readStorage(STORAGE_KEYS.profileLocal, DEFAULT_GUEST_PROFILE)
   );
   const [authReady, setAuthReady] = useState(false);
+  const hasRedirectedOwnerRef = useRef(false);
+
+  const navigateView = useCallback((next: AppView) => {
+    setView(next);
+    const targetPath = next === 'admin' ? '/admin/dashboard' : '/';
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState({}, '', `${targetPath}${next === 'dashboard' ? '?autostart=1' : ''}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (window.location.pathname.startsWith('/admin')) setView('admin');
+      else setView('dashboard');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const entitlement = useMemo(
+    () =>
+      resolveEntitlement(
+        profile.isGuest
+          ? null
+          : {
+              uid: profile.uid,
+              email: profile.email,
+              emailVerified: Boolean(profile.emailVerified),
+              role: profile.role,
+              accountType: profile.accountType,
+              customClaimRole: profile.customClaimRole,
+              customClaimEntitlement: profile.customClaimEntitlement,
+              subscriptionTier: profile.subscriptionTier,
+              subscriptionExpiresAt: profile.subscriptionExpiresAt,
+            },
+        previewMode
+      ),
+    [profile, previewMode]
+  );
 
   const [questions, setQuestions] = useState<Question[]>(() =>
     readStorage('lulusaja_bank_v2', ENRICHED_INITIAL_QUESTIONS)
@@ -202,8 +274,10 @@ export default function App() {
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
   const [reviewResult, setReviewResult] = useState<ExamResultSummary | null>(null);
   const [practiceQuestionId, setPracticeQuestionId] = useState<string | undefined>(undefined);
+  const [practicePreset, setPracticePreset] = useState<PracticePreset>('all');
   const [aiContextQuestionId, setAiContextQuestionId] = useState<string | null>(null);
   const [aiContextSelectedKey, setAiContextSelectedKey] = useState<OptionKey | undefined>(undefined);
+  const syncHydratedUidRef = useRef<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -261,7 +335,7 @@ export default function App() {
       })
       .catch(() => {});
 
-    fetch('/api/questions/published')
+    fetch('/api/questions/learning?page=1&limit=100')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (Array.isArray(data?.questions) && data.questions.length > 0) {
@@ -356,9 +430,20 @@ export default function App() {
         return;
       }
 
+      const claims = await readVerifiedTokenClaims(user).catch(() => ({
+        role: undefined,
+        entitlement: undefined,
+        accountType: undefined,
+        subscriptionTier: undefined,
+      }));
+      const lowerEmail = (user.email || '').toLowerCase();
+      const isPrimaryOwner =
+        (claims.role === 'SUPER_ADMIN' && claims.entitlement === 'OWNER_LIFETIME') ||
+        (user.emailVerified && lowerEmail === PRIMARY_OWNER_EMAIL.toLowerCase());
       const isAdminEmail =
-        user.email?.toLowerCase() === INITIAL_ADMIN_EMAIL.toLowerCase() &&
-        user.emailVerified;
+        isPrimaryOwner ||
+        (user.emailVerified && lowerEmail === INITIAL_ADMIN_EMAIL.toLowerCase()) ||
+        claims.role === 'SUPER_ADMIN';
 
       try {
         const userRef = doc(db, 'users', user.uid);
@@ -368,7 +453,7 @@ export default function App() {
           const data = snap.data();
           setProfile({
             uid: user.uid,
-            displayName: String(data.displayName || user.displayName || 'Peserta'),
+            displayName: String(data.displayName || user.displayName || (isPrimaryOwner ? 'Pemilik LulusAja' : 'Peserta')),
             email: String(data.email || user.email || ''),
             photoURL: user.photoURL || data.photoURL || undefined,
             role: isAdminEmail ? 'super_admin' : (data.role || 'student'),
@@ -377,16 +462,24 @@ export default function App() {
             targetFormation: String(data.targetFormation || ''),
             dailyGoalMinutes: Number(data.dailyGoalMinutes || 45),
             dailyGoalQuestions: Number(data.dailyGoalQuestions || 15),
-            leaderboardOptIn: Boolean(data.leaderboardOptIn),
+            leaderboardOptIn: isPrimaryOwner ? false : Boolean(data.leaderboardOptIn),
             xp: Number(data.xp || 0),
             streakDays: Number(data.streakDays || 1),
             totalStudyMinutes: Number(data.totalStudyMinutes || 0),
             isGuest: false,
+            accountType: isPrimaryOwner || claims.accountType === 'PLATFORM_OWNER' ? 'PLATFORM_OWNER' : 'STANDARD',
+            customClaimRole: claims.role,
+            customClaimEntitlement: claims.entitlement,
+            subscriptionTier:
+              claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
+                ? claims.subscriptionTier
+                : 'FREE',
+            emailVerified: user.emailVerified,
           });
         } else {
           const newProfile = {
             uid: user.uid,
-            displayName: (user.displayName || 'Peserta LulusAja').slice(0, 80),
+            displayName: (user.displayName || (isPrimaryOwner ? 'Pemilik LulusAja' : 'Peserta LulusAja')).slice(0, 80),
             email: (user.email || '').slice(0, 160),
             photoURL: (user.photoURL || '').slice(0, 500),
             role: 'student',
@@ -421,8 +514,48 @@ export default function App() {
             streakDays: 1,
             totalStudyMinutes: 0,
             isGuest: false,
+            accountType: isPrimaryOwner || claims.accountType === 'PLATFORM_OWNER' ? 'PLATFORM_OWNER' : 'STANDARD',
+            customClaimRole: claims.role,
+            customClaimEntitlement: claims.entitlement,
+            subscriptionTier:
+              claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
+                ? claims.subscriptionTier
+                : 'FREE',
+            emailVerified: user.emailVerified,
           });
         }
+
+        // Redirect verified SUPER_ADMIN / owner to /admin/dashboard automatically on login
+        if (isAdminEmail && !hasRedirectedOwnerRef.current) {
+          hasRedirectedOwnerRef.current = true;
+          navigateView('admin');
+        }
+
+        // Load cross-device learning data (attempts, results, progress, prefs) for authenticated user
+        const synced = await loadCrossDeviceLearningData(user.uid);
+        if (synced) {
+          setAttempts((prev) => mergeAttemptsUnique(synced.attempts, prev));
+          setResults((prev) => mergeResultsUnique(synced.results, prev));
+          if (synced.completedModuleIds.length > 0) {
+            setCompletedModuleIds((prev) =>
+              Array.from(new Set([...synced.completedModuleIds, ...prev]))
+            );
+          }
+          if (synced.bookmarkedQuestionIds.length > 0) {
+            setBookmarkedIds((prev) =>
+              Array.from(new Set([...synced.bookmarkedQuestionIds, ...prev]))
+            );
+          }
+          if (synced.mistakeQuestionIds.length > 0) {
+            setMistakeIds((prev) =>
+              Array.from(new Set([...synced.mistakeQuestionIds, ...prev]))
+            );
+          }
+          if (synced.onboarding) setOnboarding(synced.onboarding);
+          if (synced.dailyChallenge) setDailyChallenge(synced.dailyChallenge);
+          if (synced.notifPrefs) setNotifPrefs(synced.notifPrefs);
+        }
+        syncHydratedUidRef.current = user.uid;
 
         // Load public opt-in leaderboard
         const lbQ = query(
@@ -464,6 +597,39 @@ export default function App() {
     return () => unsub();
   }, []);
 
+  // Debounced cross-device progress summary sync for verified signed-in users
+  useEffect(() => {
+    if (profile.isGuest || !auth.currentUser?.emailVerified) return;
+    if (syncHydratedUidRef.current !== profile.uid) return;
+    const uid = profile.uid;
+    const timer = window.setTimeout(() => {
+      const totalCorrect = attempts.filter((a) => a.isCorrect).length;
+      const totalIncorrect = Math.max(0, attempts.length - totalCorrect);
+      void syncLearningProgressSummary(uid, {
+        totalAnswered: attempts.length,
+        totalCorrect,
+        totalIncorrect,
+        completedModuleIds,
+        bookmarkedQuestionIds: bookmarkedIds,
+        mistakeQuestionIds: mistakeIds,
+        onboarding,
+        dailyChallenge,
+        notifPrefs,
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [
+    profile.isGuest,
+    profile.uid,
+    attempts,
+    completedModuleIds,
+    bookmarkedIds,
+    mistakeIds,
+    onboarding,
+    dailyChallenge,
+    notifPrefs,
+  ]);
+
   function handleRecordAttempt(
     question: Question,
     selectedKey: OptionKey,
@@ -497,6 +663,10 @@ export default function App() {
       streakDays: Math.max(1, prev.streakDays),
       totalStudyMinutes: prev.totalStudyMinutes + 1,
     }));
+
+    if (!profile.isGuest && auth.currentUser?.emailVerified) {
+      void syncPracticeAttempt(auth.currentUser.uid, attempt);
+    }
   }
 
   async function handleExamCompleted(res: ExamResultSummary) {
@@ -532,24 +702,13 @@ export default function App() {
     // Sync to Firestore when signed in with verified account
     if (!profile.isGuest && auth.currentUser?.emailVerified) {
       try {
-        await setDoc(doc(db, 'exam_results', res.resultId), {
-          userId: auth.currentUser.uid,
-          packageId: res.packageId,
-          packageTitle: res.packageTitle.slice(0, 160),
-          configYear: res.configYear,
-          twkScore: res.categories.TWK.score,
-          tiuScore: res.categories.TIU.score,
-          tkpScore: res.categories.TKP.score,
-          totalScore: res.totalScore,
-          maxScore: res.maxScore,
-          passedAll: res.overallPassed,
-          durationSeconds: res.timeTakenSeconds,
-          totalQuestions: res.totalQuestions,
-          unansweredCount: res.unansweredTotal,
-          createdAt: serverTimestamp(),
-        });
+        await syncExamResultRecord(auth.currentUser.uid, res);
 
-        if (profile.leaderboardOptIn) {
+        if (
+          profile.leaderboardOptIn &&
+          !entitlement.excludeFromPublicLeaderboardByDefault &&
+          !res.excludeFromPublicLeaderboard
+        ) {
           const lbDoc = {
             userId: auth.currentUser.uid,
             publicName: profile.displayName.slice(0, 60),
@@ -581,7 +740,11 @@ export default function App() {
           // Local copy remains saved
         }
       }
-    } else if (profile.leaderboardOptIn) {
+    } else if (
+      profile.leaderboardOptIn &&
+      !entitlement.excludeFromPublicLeaderboardByDefault &&
+      !res.excludeFromPublicLeaderboard
+    ) {
       // Show current user's own real opt-in attempt locally
       setLeaderboardEntries((prev) => [
         {
@@ -727,8 +890,11 @@ export default function App() {
 
   async function handleSignOut() {
     await signOutUser();
+    syncHydratedUidRef.current = null;
+    hasRedirectedOwnerRef.current = false;
+    setPreviewMode('NONE');
     setProfile(DEFAULT_GUEST_PROFILE);
-    setView('landing');
+    navigateView('landing');
     showToast('Anda telah keluar dari akun.');
   }
 
@@ -759,8 +925,11 @@ export default function App() {
     <>
       <AppShell
         activeView={view}
-        onNavigate={(next) => setView(next)}
+        onNavigate={(next) => navigateView(next)}
         profile={profile}
+        entitlement={entitlement}
+        previewMode={previewMode}
+        onExitPreviewMode={() => setPreviewMode('NONE')}
         darkMode={darkMode}
         onToggleDark={() => setDarkMode((v) => !v)}
         notifications={notifications}
@@ -782,7 +951,14 @@ export default function App() {
             </div>
           </div>
         ) : (
-          <>
+          <Suspense
+            fallback={
+              <div className="space-y-4 animate-pulse" aria-busy="true">
+                <div className="h-28 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                <div className="h-64 rounded-2xl bg-slate-200 dark:bg-slate-800" />
+              </div>
+            }
+          >
             {view === 'dashboard' && (
               <DashboardView
                 profile={profile}
@@ -797,6 +973,11 @@ export default function App() {
                 todayDateKey={todayDateKey}
                 onNavigate={setView}
                 onStartPackage={handleStartPackage}
+                onOpenPredictionPractice={() => {
+                  setPracticeQuestionId(undefined);
+                  setPracticePreset('prediksi_2027');
+                  setView('practice');
+                }}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
                 onSkipOnboarding={() =>
                   setOnboarding((prev) => ({
@@ -848,6 +1029,7 @@ export default function App() {
                 }
                 onPracticeQuestion={(qid) => {
                   setPracticeQuestionId(qid);
+                  setPracticePreset('all');
                   setView('practice');
                 }}
               />
@@ -855,7 +1037,7 @@ export default function App() {
 
             {view === 'practice' && (
               <PracticeView
-                key={practiceQuestionId || 'default'}
+                key={`${practiceQuestionId || 'default'}-${practicePreset}`}
                 questions={questions}
                 bookmarkedIds={bookmarkedIds}
                 attempts={attempts}
@@ -869,6 +1051,7 @@ export default function App() {
                 }}
                 onReportQuestion={handleReportQuestion}
                 initialQuestionId={practiceQuestionId}
+                initialPreset={practicePreset}
               />
             )}
 
@@ -969,11 +1152,18 @@ export default function App() {
               />
             )}
 
-            {view === 'pricing' && <PricingView />}
+            {view === 'pricing' && (
+              <PricingView
+                entitlement={entitlement}
+                ownerEmail={profile.email}
+                onOpenAdmin={() => navigateView('admin')}
+              />
+            )}
 
             {view === 'settings' && (
               <SettingsView
                 profile={profile}
+                entitlement={entitlement}
                 darkMode={darkMode}
                 notificationPrefs={notifPrefs}
                 onToggleDark={() => setDarkMode((v) => !v)}
@@ -996,6 +1186,11 @@ export default function App() {
                 scoringConfig={scoringConfig}
                 categories={categories}
                 actorName={profile.displayName}
+                entitlement={entitlement}
+                ownerEmail={profile.email}
+                previewMode={previewMode}
+                onChangePreviewMode={(mode) => setPreviewMode(mode)}
+                onOpenStudentMode={() => navigateView('dashboard')}
                 onAddQuestion={(q) => {
                   setQuestions((prev) => {
                     const next = [q, ...prev];
@@ -1120,7 +1315,7 @@ export default function App() {
                 }}
               />
             )}
-          </>
+          </Suspense>
         )}
       </AppShell>
 

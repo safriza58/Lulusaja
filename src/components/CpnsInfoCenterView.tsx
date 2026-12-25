@@ -7,8 +7,10 @@ import type { OfficialAnnouncement } from '../types';
 interface SourceCheckStatus {
   name: string;
   url: string;
-  status: 'terjangkau' | 'tidak_terjangkau' | 'timeout';
+  status: string;
   httpStatus?: number;
+  changeDetected?: boolean;
+  note?: string;
   checkedAt: string;
 }
 
@@ -24,17 +26,19 @@ export function CpnsInfoCenterView() {
     setChecking(true);
     setNotice('');
     try {
-      const res = await fetch('/api/content-pipeline/check-sources', { method: 'POST' });
+      const res = await fetch('/api/content-pipeline/status');
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Gagal memeriksa sumber resmi.');
+      if (!res.ok) throw new Error(data.error || 'Gagal memuat status informasi terbaru.');
       if (Array.isArray(data.announcements)) setAnnouncements(data.announcements);
       if (Array.isArray(data.sourceStatuses)) setSourceStatuses(data.sourceStatuses);
-      if (data.checkedAt) setLastVerifiedAt(data.checkedAt);
+      if (data.schedule?.lastSuccessfulSyncAt) setLastVerifiedAt(data.schedule.lastSuccessfulSyncAt);
       setNotice(
-        `Pemeriksaan selesai: ${data.reachableCount}/${data.totalSources} portal resmi terjangkau. Isi pengumuman baru tetap menunggu tinjauan editor sebelum ditampilkan.`
+        data.sourceStatuses?.length
+          ? `Status disinkronkan dari server (${data.sourceStatuses.length} portal dipantau). Pengumuman baru tetap diverifikasi editor sebelum ditampilkan.`
+          : 'Daftar pengumuman terverifikasi diperbarui. Pemindaian langsung ke portal pemerintah dijalankan oleh Administrator atau Cloud Scheduler.'
       );
     } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Gagal menghubungi layanan pemeriksaan sumber.');
+      setNotice(err instanceof Error ? err.message : 'Gagal menghubungi layanan status informasi.');
     } finally {
       setChecking(false);
     }
@@ -98,11 +102,17 @@ export function CpnsInfoCenterView() {
                 </span>
                 <span className="text-[11px] text-slate-500 dark:text-slate-400">
                   {st
-                    ? st.status === 'terjangkau'
-                      ? `Terjangkau${st.httpStatus ? ` (${st.httpStatus})` : ''}`
-                      : st.status === 'timeout'
-                        ? 'Waktu habis'
-                        : 'Perlu cek manual'
+                    ? st.status === 'new_document_detected'
+                      ? 'Dokumen baru terdeteksi'
+                      : st.status === 'pending_verification'
+                        ? 'Menunggu verifikasi editor'
+                        : st.status === 'content_retrieved'
+                          ? `Konten diambil${st.httpStatus ? ` (${st.httpStatus})` : ''}`
+                          : st.status === 'source_reachable'
+                            ? `Terjangkau${st.httpStatus ? ` (${st.httpStatus})` : ''}`
+                            : st.status === 'verified'
+                              ? 'Terverifikasi'
+                              : 'Gagal diambil'
                     : 'Klik untuk buka portal'}
                 </span>
               </a>

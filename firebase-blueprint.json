@@ -37,9 +37,30 @@
         "bookmarkedQuestionIds": { "type": "array", "maxLength": 200 },
         "mistakeQuestionIds": { "type": "array", "maxLength": 200 },
         "unlockedBadges": { "type": "array", "maxLength": 50 },
+        "onboarding": { "type": "object" },
+        "dailyChallenge": { "type": "object" },
+        "notifPrefs": { "type": "object" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "totalAnswered", "totalCorrect", "totalIncorrect", "updatedAt"]
+    },
+    "PracticeAttempt": {
+      "title": "PracticeAttempt",
+      "description": "Catatan percobaan latihan soal pengguna lintas perangkat (terisolasi per pemilik).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "category": { "type": "string", "enum": ["TWK", "TIU", "TKP"] },
+        "subcategory": { "type": "string", "maxLength": 100 },
+        "difficulty": { "type": "string", "enum": ["Pemula", "Menengah", "Lanjutan", "Mahir"] },
+        "selectedKey": { "type": "string", "enum": ["A", "B", "C", "D", "E"] },
+        "earnedScore": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "isCorrect": { "type": "boolean" },
+        "attemptedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "questionId", "category", "subcategory", "difficulty", "selectedKey", "earnedScore", "maxScore", "isCorrect", "attemptedAt"]
     },
     "ExamResult": {
       "title": "ExamResult",
@@ -148,6 +169,50 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "message", "type", "read", "createdAt"]
+    },
+    "OfficialRegulation": {
+      "title": "OfficialRegulation",
+      "description": "Daftar regulasi resmi CPNS/SKD (baca publik, tulis hanya admin).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "maxLength": 60 },
+        "url": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["code", "title", "status"]
+    },
+    "VerifiedAnnouncement": {
+      "title": "VerifiedAnnouncement",
+      "description": "Pengumuman resmi CPNS terverifikasi (baca publik, tulis hanya admin).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 240 },
+        "sourceUrl": { "type": "string", "maxLength": 500 },
+        "isOfficialConfirmed": { "type": "boolean" }
+      },
+      "required": ["title", "isOfficialConfirmed"]
+    },
+    "UpdateSchedule": {
+      "title": "UpdateSchedule",
+      "description": "Konfigurasi jadwal pembaruan konten dan monitoring sumber resmi (khusus admin).",
+      "type": "object",
+      "properties": {
+        "dailyOfficialCheck": { "type": "boolean" },
+        "weeklyQuestionGeneration": { "type": "boolean" },
+        "cloudSchedulerConfigured": { "type": "boolean" }
+      }
+    },
+    "PipelineLog": {
+      "title": "PipelineLog",
+      "description": "Log eksekusi pembaruan konten & monitoring sumber resmi (khusus admin, append-only).",
+      "type": "object",
+      "properties": {
+        "jobType": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      }
     }
   },
   "firestore": {
@@ -190,6 +255,26 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Daftar UID administrator terpercaya."
+    },
+    "/learning_progress/{userId}/attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/PracticeAttempt" },
+      "description": "Riwayat latihan lintas perangkat milik pengguna."
+    },
+    "/official_regulations/{regId}": {
+      "schema": { "$ref": "#/entities/OfficialRegulation" },
+      "description": "Referensi regulasi resmi CPNS/SKD (baca publik, tulis admin)."
+    },
+    "/verified_announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/VerifiedAnnouncement" },
+      "description": "Pengumuman resmi terverifikasi (baca publik, tulis admin)."
+    },
+    "/update_schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/UpdateSchedule" },
+      "description": "Konfigurasi jadwal pembaruan otomatis (khusus admin)."
+    },
+    "/pipeline_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PipelineLog" },
+      "description": "Log eksekusi pipeline konten & worker (khusus admin, append-only)."
     }
   }
 }

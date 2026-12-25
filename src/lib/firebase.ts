@@ -2,7 +2,10 @@ import { initializeApp, getApps } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
   signInWithPopup,
+  signInWithEmailAndPassword,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
   type User,
@@ -94,6 +97,36 @@ export async function signInWithGoogle(): Promise<User> {
   return result.user;
 }
 
+export async function signInWithEmailPassword(email: string, password: string): Promise<User> {
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
+  return result.user;
+}
+
+export async function reauthenticateOwnerPassword(password: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Tidak ada sesi pengguna aktif untuk reautentikasi.');
+  }
+  const credential = EmailAuthProvider.credential(user.email, password);
+  await reauthenticateWithCredential(user, credential);
+}
+
+export async function readVerifiedTokenClaims(user: User): Promise<{
+  role?: string;
+  entitlement?: string;
+  accountType?: string;
+  subscriptionTier?: string;
+}> {
+  const res = await user.getIdTokenResult();
+  return {
+    role: typeof res.claims.role === 'string' ? res.claims.role : undefined,
+    entitlement: typeof res.claims.entitlement === 'string' ? res.claims.entitlement : undefined,
+    accountType: typeof res.claims.accountType === 'string' ? res.claims.accountType : undefined,
+    subscriptionTier:
+      typeof res.claims.subscriptionTier === 'string' ? res.claims.subscriptionTier : undefined,
+  };
+}
+
 export async function resetPasswordByEmail(email: string): Promise<void> {
   await sendPasswordResetEmail(auth, email);
 }
@@ -102,4 +135,5 @@ export async function signOutUser(): Promise<void> {
   await firebaseSignOut(auth);
 }
 
+export const PRIMARY_OWNER_EMAIL = 'safrizalalal1998@gmail.com';
 export const INITIAL_ADMIN_EMAIL = 'safrizalalal58@gmail.com';

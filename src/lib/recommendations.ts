@@ -6,12 +6,22 @@ import type {
   PracticeAttempt,
 } from '../types';
 
+export type MasteryLabel = 'Belum Dinilai' | 'Pemula' | 'Berkembang' | 'Mahir';
+
 export interface MasteryStat {
   category: ExamCategory;
   attempted: number;
   correct: number;
   accuracyPercent: number;
+  masteryLabel: MasteryLabel;
   recommendedDifficulty: DifficultyLevel;
+}
+
+export function getMasteryLabel(attempted: number, accuracyPercent: number): MasteryLabel {
+  if (attempted <= 0) return 'Belum Dinilai';
+  if (accuracyPercent >= 80 && attempted >= 5) return 'Mahir';
+  if (accuracyPercent >= 55) return 'Berkembang';
+  return 'Pemula';
 }
 
 export interface AdaptiveRecommendation {
@@ -62,6 +72,7 @@ export function computeMasteryStats(
       attempted: b.attempted,
       correct: b.correct,
       accuracyPercent,
+      masteryLabel: getMasteryLabel(b.attempted, accuracyPercent),
       recommendedDifficulty: recommendDifficulty(accuracyPercent, b.attempted),
     };
   });

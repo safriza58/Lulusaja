@@ -27,11 +27,15 @@ import {
   X,
 } from 'lucide-react';
 import type { AppView, NotificationEntry, UserProfileData } from '../types';
+import type { PreviewPlanMode, ResolvedEntitlement } from '../lib/entitlements';
 
 interface AppShellProps {
   activeView: AppView;
   onNavigate: (view: AppView) => void;
   profile: UserProfileData;
+  entitlement?: ResolvedEntitlement;
+  previewMode?: PreviewPlanMode;
+  onExitPreviewMode?: () => void;
   darkMode: boolean;
   onToggleDark: () => void;
   notifications: NotificationEntry[];
@@ -64,6 +68,9 @@ export function AppShell({
   activeView,
   onNavigate,
   profile,
+  entitlement,
+  previewMode = 'NONE',
+  onExitPreviewMode,
   darkMode,
   onToggleDark,
   notifications,
@@ -77,7 +84,11 @@ export function AppShell({
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadCount = notifications.filter((n) => !n.read).length;
 
+  const isOwnerActive = Boolean(entitlement?.isSuperAdmin);
+  const hideUpgradeNav = isOwnerActive && previewMode === 'NONE';
+
   const canAccessAdmin =
+    isOwnerActive ||
     profile.role === 'admin' ||
     profile.role === 'super_admin' ||
     profile.role === 'content_editor';
@@ -116,7 +127,9 @@ export function AppShell({
     {
       label: 'Akun',
       items: [
-        { id: 'pricing', label: 'Paket Premium', icon: Crown },
+        ...(!hideUpgradeNav
+          ? [{ id: 'pricing' as AppView, label: 'Paket Premium', icon: Crown }]
+          : []),
         { id: 'settings', label: 'Pengaturan', icon: Settings },
       ],
     },
@@ -216,7 +229,7 @@ export function AppShell({
         <div className="border-t border-slate-100 dark:border-slate-800 p-4">
           <div className="flex items-center gap-3 mb-3">
             <img
-              src={profile.photoURL || '/src/assets/images/avatar_student_profile_1798213372119.jpg'}
+              src={profile.photoURL || '/src/assets/images/avatar_student_profile_1798213372119.webp'}
               alt={`Foto profil ${profile.displayName}`}
               referrerPolicy="no-referrer"
               className="h-9 w-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
@@ -343,6 +356,15 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 relative">
+            {canAccessAdmin && (
+              <button
+                type="button"
+                onClick={() => handleSelect(activeView === 'admin' ? 'dashboard' : 'admin')}
+                className="rounded-lg bg-navy-900 dark:bg-emerald-700 hover:bg-blue-900 dark:hover:bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors mr-1"
+              >
+                {activeView === 'admin' ? 'Mode Peserta' : 'Kembali ke Admin'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onToggleDark}
@@ -406,6 +428,23 @@ export function AppShell({
             )}
           </div>
         </header>
+
+        {entitlement?.isPreviewMode && (
+          <div className="bg-amber-500/15 border-b border-amber-400/40 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <p className="font-semibold text-amber-900 dark:text-amber-200">
+              Mode Pratinjau Paket Aktif: <strong>{previewMode}</strong> — Peran asli Super Administrator dan Owner Lifetime tetap terlindungi.
+            </p>
+            {onExitPreviewMode && (
+              <button
+                type="button"
+                onClick={onExitPreviewMode}
+                className="rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+              >
+                Kembali ke Akses Penuh Owner
+              </button>
+            )}
+          </div>
+        )}
 
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-6 sm:py-8 pb-24 lg:pb-10">
           {children}

@@ -1,6 +1,6 @@
-import type { Question, SourceReference } from '../types';
-import { INITIAL_QUESTIONS } from './questionBank';
-import { BATCH_2026_2027_QUESTIONS } from './batch2026';
+import type { Question, SourceReference } from '../types.ts';
+import { INITIAL_QUESTIONS } from './questionBank.ts';
+import { BATCH_2026_2027_QUESTIONS } from './batch2026.ts';
 
 const REF_321_2024: SourceReference = {
   title: 'KepmenPANRB No. 321 Tahun 2024 tentang Nilai Ambang Batas SKD CPNS TA 2024',

@@ -7,8 +7,8 @@ import type {
   QuestionValidationIssue,
   QuestionValidationResult,
   VerificationStatus,
-} from '../types';
-import { validateFiguralSpec } from './figuralEngine';
+} from '../types.ts';
+import { validateFiguralSpec } from './figuralEngine.ts';
 
 const EXPECTED_KEYS: OptionKey[] = ['A', 'B', 'C', 'D', 'E'];
 const FORBIDDEN_INTEGRITY_TERMS = [

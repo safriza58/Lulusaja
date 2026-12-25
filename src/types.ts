@@ -374,6 +374,7 @@ export interface ExamResultSummary {
   reviewedQuestions: ReviewedQuestionResult[];
   recommendations: string[];
   disclaimer: string;
+  excludeFromPublicLeaderboard?: boolean;
 }
 
 export interface LearningModule {
@@ -413,6 +414,12 @@ export interface UserProfileData {
   streakDays: number;
   totalStudyMinutes: number;
   isGuest?: boolean;
+  accountType?: 'STANDARD' | 'PLATFORM_OWNER';
+  customClaimRole?: string;
+  customClaimEntitlement?: string;
+  subscriptionTier?: 'FREE' | 'PREMIUM' | 'PRO_AI';
+  subscriptionExpiresAt?: string | null;
+  emailVerified?: boolean;
 }
 
 export interface PracticeAttempt {
