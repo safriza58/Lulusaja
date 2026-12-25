@@ -1,0 +1,586 @@
+import type {
+  DailyChallengeState,
+  ExamCategory,
+  ExamResultSummary,
+  MistakeMasteryStatus,
+  MistakeNotebookEntry,
+  OnboardingPreferences,
+  OptionKey,
+  PracticeAttempt,
+  Question,
+  RoadmapStep,
+  StudyInsights,
+} from '../types';
+import { computeNextSpacedReviewDays } from './recommendations';
+
+export const DEFAULT_ONBOARDING_PREFS: OnboardingPreferences = {
+  completed: false,
+  skipped: false,
+  currentLevel: 'Pemula',
+  targetExam: 'SKD CPNS 2026',
+  dailyDurationMinutes: 30,
+  updatedAt: new Date(0).toISOString(),
+};
+
+export function computeTodayDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function isPublishedQuestion(q: Question): boolean {
+  const st = q.verificationStatus || q.status;
+  return st === 'Published' || st === 'Dipublikasikan';
+}
+
+function deterministicHash(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return Math.abs(h);
+}
+
+/**
+ * Selects up to `count` (default 10) unique verified/published questions
+ * with balanced TWK/TIU/TKP distribution, prioritizing unmastered topics and mistakes.
+ */
+export function buildDailyChallengeQuestions(
+  questions: Question[],
+  attempts: PracticeAttempt[],
+  mistakeIds: string[],
+  dateKey: string,
+  count: number = 10
+): Question[] {
+  const eligible = questions.filter((q) => isPublishedQuestion(q));
+  const pool = eligible.length >= count ? eligible : questions;
+  if (pool.length === 0) return [];
+
+  const mistakeSet = new Set(mistakeIds);
+  const attemptsByQ = new Map<string, PracticeAttempt[]>();
+  const topicAccuracy = new Map<string, { total: number; correct: number }>();
+
+  for (const a of attempts) {
+    const list = attemptsByQ.get(a.questionId) ?? [];
+    list.push(a);
+    attemptsByQ.set(a.questionId, list);
+
+    const tk = `${a.category}::${a.subcategory}`;
+    const stat = topicAccuracy.get(tk) ?? { total: 0, correct: 0 };
+    stat.total += 1;
+    if (a.isCorrect) stat.correct += 1;
+    topicAccuracy.set(tk, stat);
+  }
+
+  function priorityScore(q: Question): number {
+    let score = 0;
+    if (mistakeSet.has(q.id)) score += 100;
+    const prev = attemptsByQ.get(q.id) ?? [];
+    if (prev.length === 0) score += 45;
+    else if (!prev[0].isCorrect) score += 70;
+    else score -= 30;
+
+    const tk = `${q.category}::${q.subcategory}`;
+    const stat = topicAccuracy.get(tk);
+    if (stat && stat.total > 0) {
+      const pct = stat.correct / stat.total;
+      if (pct < 0.6) score += 40;
+      else if (pct < 0.8) score += 15;
+    }
+
+    if (q.curriculumVersion === 'SKD_2026_2027') score += 12;
+    // Small deterministic daily rotation so same priority ties shift per date
+    score += deterministicHash(`${dateKey}::${q.id}`) % 17;
+    return score;
+  }
+
+  const targetCounts: Record<ExamCategory, number> =
+    count === 10
+      ? { TWK: 3, TIU: 4, TKP: 3 }
+      : {
+          TWK: Math.floor(count / 3),
+          TIU: Math.ceil(count / 3),
+          TKP: count - Math.floor(count / 3) - Math.ceil(count / 3),
+        };
+
+  const selected: Question[] = [];
+  const selectedIds = new Set<string>();
+
+  for (const cat of ['TWK', 'TIU', 'TKP'] as ExamCategory[]) {
+    const candidates = pool
+      .filter((q) => q.category === cat)
+      .sort((a, b) => priorityScore(b) - priorityScore(a));
+    for (const q of candidates.slice(0, targetCounts[cat])) {
+      selected.push(q);
+      selectedIds.add(q.id);
+    }
+  }
+
+  if (selected.length < Math.min(count, pool.length)) {
+    const extras = pool
+      .filter((q) => !selectedIds.has(q.id))
+      .sort((a, b) => priorityScore(b) - priorityScore(a));
+    for (const q of extras) {
+      if (selected.length >= count) break;
+      selected.push(q);
+      selectedIds.add(q.id);
+    }
+  }
+
+  return selected;
+}
+
+export function canClaimDailyReward(state: DailyChallengeState | null, dateKey: string): boolean {
+  if (!state) return false;
+  if (state.dateKey !== dateKey) return false;
+  if (!state.completedAt) return false;
+  return state.rewardClaimedDate !== dateKey;
+}
+
+/**
+ * Automatically builds the Smart Mistake Notebook from incorrect TWK/TIU attempts,
+ * low-scoring TKP responses (score <= 3), exam mistakes, repeated errors, and bookmarks.
+ */
+export function buildMistakeNotebook(
+  questions: Question[],
+  attempts: PracticeAttempt[],
+  results: ExamResultSummary[],
+  mistakeIds: string[],
+  bookmarkedIds: string[],
+  nowMs: number = Date.now()
+): MistakeNotebookEntry[] {
+  const qMap = new Map(questions.map((q) => [q.id, q]));
+  const bookmarkSet = new Set(bookmarkedIds);
+  const explicitMistakeSet = new Set(mistakeIds);
+
+  interface Agg {
+    questionId: string;
+    previousSelectedKey: OptionKey | null;
+    mistakeCount: number;
+    consecutiveCorrect: number;
+    lastAttemptedAt: string;
+    sawMistake: boolean;
+  }
+
+  const aggMap = new Map<string, Agg>();
+
+  function getOrCreate(qid: string): Agg {
+    const existing = aggMap.get(qid);
+    if (existing) return existing;
+    const created: Agg = {
+      questionId: qid,
+      previousSelectedKey: null,
+      mistakeCount: 0,
+      consecutiveCorrect: 0,
+      lastAttemptedAt: new Date(0).toISOString(),
+      sawMistake: false,
+    };
+    aggMap.set(qid, created);
+    return created;
+  }
+
+  // Combine practice attempts and exam reviewed questions chronologically (oldest -> newest)
+  const timeline: {
+    qid: string;
+    category: ExamCategory;
+    selectedKey: OptionKey | null;
+    isMistake: boolean;
+    attemptedAt: string;
+  }[] = [];
+
+  for (const a of attempts) {
+    const isMistake = a.category === 'TKP' ? a.earnedScore <= 3 : !a.isCorrect;
+    timeline.push({
+      qid: a.questionId,
+      category: a.category,
+      selectedKey: a.selectedKey,
+      isMistake,
+      attemptedAt: a.attemptedAt,
+    });
+  }
+
+  for (const r of results) {
+    for (const q of r.reviewedQuestions) {
+      if (q.isUnanswered) continue;
+      const baseId = q.questionId.replace(/-r\d+$/, '');
+      const isMistake = q.category === 'TKP' ? q.earnedScore <= 3 : !q.isCorrect;
+      timeline.push({
+        qid: baseId,
+        category: q.category,
+        selectedKey: q.selectedKey,
+        isMistake,
+        attemptedAt: r.completedAt,
+      });
+    }
+  }
+
+  timeline.sort((a, b) => a.attemptedAt.localeCompare(b.attemptedAt));
+
+  for (const ev of timeline) {
+    const entry = getOrCreate(ev.qid);
+    entry.lastAttemptedAt = ev.attemptedAt;
+    if (ev.isMistake) {
+      entry.mistakeCount += 1;
+      entry.consecutiveCorrect = 0;
+      entry.previousSelectedKey = ev.selectedKey;
+      entry.sawMistake = true;
+    } else if (entry.sawMistake) {
+      entry.consecutiveCorrect += 1;
+    }
+  }
+
+  const candidateIds = new Set<string>([
+    ...Array.from(aggMap.values())
+      .filter((a) => a.sawMistake)
+      .map((a) => a.questionId),
+    ...mistakeIds,
+    ...bookmarkedIds,
+  ]);
+
+  const entries: MistakeNotebookEntry[] = [];
+
+  for (const qid of candidateIds) {
+    const q = qMap.get(qid);
+    if (!q) continue;
+    const agg = aggMap.get(qid);
+    const isBookmarked = bookmarkSet.has(qid);
+    const mistakeCount = agg?.mistakeCount ?? (explicitMistakeSet.has(qid) ? 1 : 0);
+    const consecutiveCorrect = agg?.consecutiveCorrect ?? 0;
+
+    // Derive best option key (correctKey for TWK/TIU, max score option for TKP)
+    let bestOptionKey: OptionKey | null = q.correctKey ?? null;
+    if (!bestOptionKey && q.options.length > 0) {
+      const sortedOpts = [...q.options].sort((a, b) => b.score - a.score);
+      bestOptionKey = sortedOpts[0]?.key ?? null;
+    }
+
+    let masteryStatus: MistakeMasteryStatus = 'Perlu Penguatan';
+    if (mistakeCount === 0 && isBookmarked) {
+      masteryStatus = 'Sedang Dipelajari';
+    } else if (consecutiveCorrect >= 3) {
+      masteryStatus = 'Dikuasai';
+    } else if (consecutiveCorrect === 2) {
+      masteryStatus = 'Mulai Dikuasai';
+    } else if (consecutiveCorrect === 1) {
+      masteryStatus = 'Sedang Dipelajari';
+    } else {
+      masteryStatus = 'Perlu Penguatan';
+    }
+
+    const lastIso = agg?.lastAttemptedAt && agg.lastAttemptedAt !== new Date(0).toISOString()
+      ? agg.lastAttemptedAt
+      : new Date(nowMs).toISOString();
+    const daysOffset = mistakeCount === 0 ? 1 : computeNextSpacedReviewDays(consecutiveCorrect);
+    const dueMs = new Date(lastIso).getTime() + daysOffset * 24 * 60 * 60 * 1000;
+    const isDueToday = mistakeCount > 0 ? dueMs <= nowMs + 24 * 60 * 60 * 1000 : false;
+
+    const reason: MistakeNotebookEntry['reason'] =
+      mistakeCount === 0
+        ? 'Tersimpan'
+        : q.category === 'TWK'
+          ? 'Salah TWK'
+          : q.category === 'TIU'
+            ? 'Salah TIU'
+            : 'Skor TKP Rendah';
+
+    entries.push({
+      questionId: q.id,
+      category: q.category,
+      subcategory: q.subcategory,
+      previousSelectedKey: agg?.previousSelectedKey ?? null,
+      bestOptionKey,
+      mistakeCount,
+      consecutiveCorrect,
+      lastAttemptedAt: lastIso,
+      nextReviewDueAt: new Date(dueMs).toISOString(),
+      isDueToday,
+      masteryStatus,
+      reason,
+      isBookmarked,
+    });
+  }
+
+  // Sort: due today & repeated mistakes first, then newest
+  return entries.sort((a, b) => {
+    if (a.isDueToday !== b.isDueToday) return a.isDueToday ? -1 : 1;
+    if (a.mistakeCount !== b.mistakeCount) return b.mistakeCount - a.mistakeCount;
+    return b.lastAttemptedAt.localeCompare(a.lastAttemptedAt);
+  });
+}
+
+export function buildLearningRoadmap(
+  onboarding: OnboardingPreferences,
+  attempts: PracticeAttempt[],
+  results: ExamResultSummary[],
+  unresolvedMistakesCount: number,
+  completedModuleIds: string[]
+): RoadmapStep[] {
+  const beginnerDone = attempts.filter((a) => a.difficulty === 'Pemula').length >= 5;
+  const intermediateDone = attempts.filter((a) => a.difficulty === 'Menengah').length >= 5;
+  const advancedDone = attempts.filter((a) => a.difficulty === 'Lanjutan' || a.difficulty === 'Mahir').length >= 3;
+  const assessmentDone =
+    Boolean(onboarding.diagnosticCompletedAt) || attempts.length >= 3 || results.length >= 1;
+  const fundamentalsDone = completedModuleIds.length >= 2;
+  const mistakeReviewDone = (attempts.length >= 5 || results.length >= 1) && unresolvedMistakesCount === 0;
+  const fullCatDone = results.some((r) => r.totalQuestions >= 15);
+  const readinessDone = results.length >= 2 && attempts.length >= 15;
+
+  const rawSteps: Omit<RoadmapStep, 'status'>[] = [
+    {
+      stepNumber: 1,
+      id: 'initial-assessment',
+      title: 'Asesmen Awal',
+      description: 'Petakan tingkat kesiapan awalmu agar rekomendasi latihan tepat sasaran.',
+      evidenceText: assessmentDone
+        ? onboarding.diagnosticCompletedAt
+          ? `Tes diagnostik selesai (${onboarding.diagnosticScorePercent ?? 0}%)`
+          : 'Data awal tercatat dari latihan'
+        : 'Belum dikerjakan',
+      targetView: 'dashboard',
+      actionLabel: assessmentDone ? 'Lihat Profil' : 'Mulai Diagnostik',
+    },
+    {
+      stepNumber: 2,
+      id: 'fundamentals',
+      title: 'Materi Pembelajaran Fondasi',
+      description: 'Pahami konsep inti TWK, TIU, dan TKP sesuai kisi-kisi terbaru.',
+      evidenceText: `${completedModuleIds.length} modul selesai (target awal 2 modul)`,
+      targetView: 'materials',
+      actionLabel: 'Buka Materi',
+    },
+    {
+      stepNumber: 3,
+      id: 'beginner-practice',
+      title: 'Latihan Tingkat Pemula',
+      description: 'Bangun akurasi dasar tanpa tekanan waktu.',
+      evidenceText: `${attempts.filter((a) => a.difficulty === 'Pemula').length}/5 soal Pemula`,
+      targetView: 'practice',
+      actionLabel: 'Latih Pemula',
+    },
+    {
+      stepNumber: 4,
+      id: 'intermediate-practice',
+      title: 'Latihan Tingkat Menengah',
+      description: 'Percepat analisis soal hitungan, literasi, dan studi kasus TKP.',
+      evidenceText: `${attempts.filter((a) => a.difficulty === 'Menengah').length}/5 soal Menengah`,
+      targetView: 'practice',
+      actionLabel: 'Latih Menengah',
+    },
+    {
+      stepNumber: 5,
+      id: 'advanced-practice',
+      title: 'Latihan Tingkat Lanjutan & HOTS',
+      description: 'Biasakan diri dengan penalaran induktif, matriks 3×3, dan soal analisis.',
+      evidenceText: `${attempts.filter((a) => a.difficulty === 'Lanjutan' || a.difficulty === 'Mahir').length}/3 soal Lanjutan/Mahir`,
+      targetView: 'practice',
+      actionLabel: 'Latih HOTS',
+    },
+    {
+      stepNumber: 6,
+      id: 'mistake-review',
+      title: 'Tinjauan Buku Kesalahan',
+      description: 'Ulangi jawaban keliru & skor TKP rendah dengan metode spaced repetition.',
+      evidenceText:
+        unresolvedMistakesCount > 0
+          ? `${unresolvedMistakesCount} soal perlu ditinjau ulang`
+          : attempts.length > 0
+            ? 'Semua kesalahan tertinjau'
+            : 'Otomatis terisi saat latihan',
+      targetView: 'mistakes',
+      actionLabel: 'Buka Buku Kesalahan',
+    },
+    {
+      stepNumber: 7,
+      id: 'full-cat',
+      title: 'Simulasi CAT Terukur',
+      description: 'Uji manajemen waktu dan konsistensi dengan timer server-authoritative.',
+      evidenceText: `${results.length} simulasi selesai`,
+      targetView: 'cat',
+      actionLabel: 'Mulai Simulasi CAT',
+    },
+    {
+      stepNumber: 8,
+      id: 'readiness-eval',
+      title: 'Evaluasi Kesiapan Belajar',
+      description: 'Tinjau tren skor, kecepatan jawab, dan topik prioritas menjelang ujian.',
+      evidenceText: readinessDone ? 'Evaluasi siap ditinjau' : 'Minimal 2 simulasi & 15 latihan',
+      targetView: 'analytics',
+      actionLabel: 'Lihat Evaluasi',
+    },
+  ];
+
+  const completionFlags = [
+    assessmentDone,
+    fundamentalsDone,
+    beginnerDone,
+    intermediateDone,
+    advancedDone,
+    mistakeReviewDone,
+    fullCatDone,
+    readinessDone,
+  ];
+
+  let foundCurrent = false;
+  return rawSteps.map((s, idx) => {
+    const done = completionFlags[idx];
+    let status: RoadmapStep['status'] = 'upcoming';
+    if (done) {
+      status = 'completed';
+    } else if (!foundCurrent) {
+      status = 'current';
+      foundCurrent = true;
+    }
+    return { ...s, status };
+  });
+}
+
+export function computeStudyInsights(
+  attempts: PracticeAttempt[],
+  results: ExamResultSummary[],
+  mistakeEntries: MistakeNotebookEntry[],
+  streakDays: number,
+  now: Date = new Date()
+): StudyInsights {
+  const topicMap = new Map<string, { category: ExamCategory; subcategory: string; total: number; correct: number }>();
+
+  for (const a of attempts) {
+    const key = `${a.category}::${a.subcategory}`;
+    const item = topicMap.get(key) ?? {
+      category: a.category,
+      subcategory: a.subcategory,
+      total: 0,
+      correct: 0,
+    };
+    item.total += 1;
+    if (a.isCorrect) item.correct += 1;
+    topicMap.set(key, item);
+  }
+
+  for (const r of results) {
+    for (const q of r.reviewedQuestions) {
+      if (q.isUnanswered) continue;
+      const key = `${q.category}::${q.subcategory}`;
+      const item = topicMap.get(key) ?? {
+        category: q.category,
+        subcategory: q.subcategory,
+        total: 0,
+        correct: 0,
+      };
+      item.total += 1;
+      if (q.isCorrect) item.correct += 1;
+      topicMap.set(key, item);
+    }
+  }
+
+  const ranked = Array.from(topicMap.values()).map((t) => ({
+    category: t.category,
+    subcategory: t.subcategory,
+    attempts: t.total,
+    accuracyPercent: Math.round((t.correct / Math.max(1, t.total)) * 100),
+  }));
+
+  const weakTopics = [...ranked]
+    .filter((t) => t.accuracyPercent < 75)
+    .sort((a, b) => a.accuracyPercent - b.accuracyPercent || b.attempts - a.attempts)
+    .slice(0, 3);
+
+  const strongTopics = [...ranked]
+    .filter((t) => t.accuracyPercent >= 75)
+    .sort((a, b) => b.accuracyPercent - a.accuracyPercent || b.attempts - a.attempts)
+    .slice(0, 3);
+
+  const repeatedMistakeCount = mistakeEntries.filter((e) => e.mistakeCount >= 2).length;
+
+  // Average response time from actual exam results (seconds per answered question)
+  let totalSeconds = 0;
+  let totalTimedQuestions = 0;
+  for (const r of results) {
+    const answered = r.totalQuestions - r.unansweredTotal;
+    if (answered > 0 && r.timeTakenSeconds > 0) {
+      totalSeconds += r.timeTakenSeconds;
+      totalTimedQuestions += answered;
+    }
+  }
+  const averageResponseSeconds =
+    totalTimedQuestions > 0 ? Math.round(totalSeconds / totalTimedQuestions) : null;
+
+  const activeDates = new Set<string>();
+  const cutoffMs = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+  for (const a of attempts) {
+    if (new Date(a.attemptedAt).getTime() >= cutoffMs) activeDates.add(a.attemptedAt.slice(0, 10));
+  }
+  for (const r of results) {
+    if (new Date(r.completedAt).getTime() >= cutoffMs) activeDates.add(r.completedAt.slice(0, 10));
+  }
+  const activeDaysLast7 = activeDates.size;
+
+  const consistencyLabel: StudyInsights['consistencyLabel'] =
+    activeDaysLast7 === 0
+      ? 'Belum Terbentuk'
+      : activeDaysLast7 <= 2
+        ? 'Mulai Rutin'
+        : activeDaysLast7 <= 4
+          ? 'Konsisten'
+          : 'Sangat Konsisten';
+
+  const recentScoreDelta =
+    results.length >= 2 ? results[0].totalScore - results[1].totalScore : null;
+
+  const totalSamples = attempts.length + results.reduce((acc, r) => acc + (r.totalQuestions - r.unansweredTotal), 0);
+  const totalCorrect =
+    attempts.filter((a) => a.isCorrect).length +
+    results.reduce(
+      (acc, r) => acc + r.reviewedQuestions.filter((q) => !q.isUnanswered && q.isCorrect).length,
+      0
+    );
+  const overallAcc = totalSamples > 0 ? totalCorrect / totalSamples : 0;
+
+  let readinessScorePercent = 0;
+  let readinessLabel: StudyInsights['readinessLabel'] = 'Belum Cukup Data';
+  if (totalSamples >= 5) {
+    const accuracyPart = overallAcc * 55;
+    const volumePart = Math.min(1, totalSamples / 60) * 20;
+    const examPart = Math.min(1, results.length / 3) * 15;
+    const streakPart = Math.min(1, Math.max(streakDays, activeDaysLast7) / 7) * 10;
+    readinessScorePercent = Math.round(Math.min(99, accuracyPart + volumePart + examPart + streakPart));
+
+    if (readinessScorePercent >= 80) readinessLabel = 'Siap Evaluasi Akhir';
+    else if (readinessScorePercent >= 62) readinessLabel = 'Siap Berlatih Penuh';
+    else if (readinessScorePercent >= 40) readinessLabel = 'Berkembang';
+    else readinessLabel = 'Tahap Awal';
+  }
+
+  const dailyRecommendation =
+    totalSamples === 0
+      ? 'Mulai dengan Tantangan Soal Harian (10 soal) atau tes diagnostik singkat untuk memetakan kemampuan awalmu.'
+      : mistakeEntries.some((e) => e.isDueToday)
+        ? `Prioritaskan mengulang ${mistakeEntries.filter((e) => e.isDueToday).length} soal jatuh tempo di Buku Kesalahan Saya, lalu selesaikan Tantangan Soal Harian.`
+        : weakTopics.length > 0
+          ? `Fokuskan 15–20 menit hari ini pada ${weakTopics[0].category}: ${weakTopics[0].subcategory} (akurasi ${weakTopics[0].accuracyPercent}%).`
+          : 'Pertahankan momentum dengan 10 soal Tantangan Harian agar akurasi tetap stabil di semua kategori.';
+
+  const weeklyRecommendation =
+    results.length === 0
+      ? 'Target minggu ini: selesaikan minimal 1 Simulasi CAT Kilat dan 2 modul fondasi TWK/TIU.'
+      : weakTopics.length > 0
+        ? `Minggu ini, alokasikan 2 sesi untuk ${weakTopics[0].category} (${weakTopics[0].subcategory}) dan tutup dengan 1 simulasi CAT penuh.`
+        : 'Tingkatkan tantangan ke soal SKD 2026–2027 tingkat Lanjutan/HOTS dan tinjau kecepatan jawab rata-ratamu.';
+
+  return {
+    weakTopics,
+    strongTopics,
+    repeatedMistakeCount,
+    averageResponseSeconds,
+    consistencyLabel,
+    activeDaysLast7,
+    recentScoreDelta,
+    dailyRecommendation,
+    weeklyRecommendation,
+    readinessScorePercent,
+    readinessLabel,
+    readinessDisclaimer:
+      'Indikator kesiapan merupakan estimasi edukasi internal dari riwayat latihan di LulusAja, bukan jaminan kelulusan seleksi CPNS resmi.',
+  };
+}

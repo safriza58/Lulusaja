@@ -1,0 +1,195 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil privat pengguna LulusAja (termasuk email dan preferensi pribadi).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "role": { "type": "string", "enum": ["student", "premium_student", "content_editor", "admin", "super_admin"] },
+        "province": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "targetFormation": { "type": "string", "maxLength": 120 },
+        "dailyGoalMinutes": { "type": "integer" },
+        "dailyGoalQuestions": { "type": "integer" },
+        "leaderboardOptIn": { "type": "boolean" },
+        "xp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "totalStudyMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "leaderboardOptIn", "createdAt", "updatedAt"]
+    },
+    "LearningProgress": {
+      "title": "LearningProgress",
+      "description": "Ringkasan progres belajar, riwayat jawaban latihan, bookmark, dan buku kesalahan pengguna.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalAnswered": { "type": "integer" },
+        "totalCorrect": { "type": "integer" },
+        "totalIncorrect": { "type": "integer" },
+        "completedModuleIds": { "type": "array", "maxLength": 100 },
+        "bookmarkedQuestionIds": { "type": "array", "maxLength": 200 },
+        "mistakeQuestionIds": { "type": "array", "maxLength": 200 },
+        "unlockedBadges": { "type": "array", "maxLength": 50 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "totalAnswered", "totalCorrect", "totalIncorrect", "updatedAt"]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Hasil simulasi CAT yang telah dihitung dan disimpan untuk riwayat ujian pengguna.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageId": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "packageTitle": { "type": "string", "maxLength": 160 },
+        "configYear": { "type": "integer" },
+        "twkScore": { "type": "integer" },
+        "tiuScore": { "type": "integer" },
+        "tkpScore": { "type": "integer" },
+        "totalScore": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "passedAll": { "type": "boolean" },
+        "durationSeconds": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "unansweredCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "packageId", "packageTitle", "twkScore", "tiuScore", "tkpScore", "totalScore", "maxScore", "passedAll", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Entri peringkat publik tanpa PII (hanya nama tampilan publik, wilayah, dan skor ujian).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "publicName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "packageId": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "province": { "type": "string", "maxLength": 80 },
+        "city": { "type": "string", "maxLength": 80 },
+        "twkScore": { "type": "integer" },
+        "tiuScore": { "type": "integer" },
+        "tkpScore": { "type": "integer" },
+        "totalScore": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "publicName", "packageId", "totalScore", "isPublic", "createdAt"]
+    },
+    "QuestionReport": {
+      "title": "QuestionReport",
+      "description": "Laporan pengguna terhadap keakuratan atau redaksi soal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "questionId": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reason": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "questionId", "reason", "status", "createdAt"]
+    },
+    "QuestionItem": {
+      "title": "QuestionItem",
+      "description": "Bank soal terverifikasi yang dikelola oleh admin atau editor konten.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "enum": ["TWK", "TIU", "TKP"] },
+        "subcategory": { "type": "string", "maxLength": 100 },
+        "difficulty": { "type": "string", "enum": ["Pemula", "Menengah", "Lanjutan", "Mahir"] },
+        "prompt": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Draft", "Dalam Tinjauan", "Terverifikasi", "Dipublikasikan", "Diarsipkan"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "subcategory", "difficulty", "prompt", "status", "updatedAt"]
+    },
+    "ExamConfiguration": {
+      "title": "ExamConfiguration",
+      "description": "Konfigurasi aturan penilaian dan ambang batas historis SKD yang dapat diatur admin.",
+      "type": "object",
+      "properties": {
+        "year": { "type": "integer" },
+        "label": { "type": "string", "maxLength": 120 },
+        "durationMinutes": { "type": "integer" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["year", "label", "durationMinutes", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Catatan audit tindakan administratif penting.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 160 },
+        "detail": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "action", "detail", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Notifikasi belajar dan pengumuman untuk pengguna.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "type": { "type": "string", "enum": ["reminder", "tryout", "result", "milestone", "system"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil privat pengguna (akses terbatas untuk pemilik atau admin)."
+    },
+    "/learning_progress/{userId}": {
+      "schema": { "$ref": "#/entities/LearningProgress" },
+      "description": "Progres belajar, bookmark, dan buku kesalahan pengguna."
+    },
+    "/exam_results/{resultId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Riwayat hasil simulasi CAT milik pengguna."
+    },
+    "/leaderboards/{entryId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Peringkat publik opt-in tanpa PII."
+    },
+    "/question_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/QuestionReport" },
+      "description": "Laporan soal dari siswa untuk ditinjau editor/admin."
+    },
+    "/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuestionItem" },
+      "description": "Bank soal kustom yang dibuat atau diverifikasi admin."
+    },
+    "/exam_configurations/{configId}": {
+      "schema": { "$ref": "#/entities/ExamConfiguration" },
+      "description": "Konfigurasi penilaian SKD historis yang dikelola admin."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Notifikasi pribadi pengguna."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Log audit tindakan administrator."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Daftar UID administrator terpercaya."
+    }
+  }
+}

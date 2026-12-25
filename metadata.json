@@ -1,0 +1,6 @@
+{
+  "name": "LulusAja",
+  "description": "Platform belajar cerdas CPNS, latihan soal interaktif, simulasi CAT, analitik belajar, dan AI Tutor berbahasa Indonesia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
