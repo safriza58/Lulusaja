@@ -32,6 +32,7 @@ export function resolveRequestEntitlement(
       customClaimRole: authUser.customClaimRole,
       customClaimEntitlement: authUser.customClaimEntitlement,
       subscriptionTier: authUser.subscriptionTier,
+      subscriptionExpiresAt: authUser.subscriptionExpiresAt ?? null,
     },
     authUser.isSuperAdmin ? previewMode : 'NONE'
   );

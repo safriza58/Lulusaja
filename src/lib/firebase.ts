@@ -116,6 +116,7 @@ export async function readVerifiedTokenClaims(user: User): Promise<{
   entitlement?: string;
   accountType?: string;
   subscriptionTier?: string;
+  subscriptionExpiresAt?: string | null;
 }> {
   const res = await user.getIdTokenResult();
   return {
@@ -124,6 +125,10 @@ export async function readVerifiedTokenClaims(user: User): Promise<{
     accountType: typeof res.claims.accountType === 'string' ? res.claims.accountType : undefined,
     subscriptionTier:
       typeof res.claims.subscriptionTier === 'string' ? res.claims.subscriptionTier : undefined,
+    subscriptionExpiresAt:
+      typeof res.claims.subscriptionExpiresAt === 'string'
+        ? res.claims.subscriptionExpiresAt
+        : null,
   };
 }
 

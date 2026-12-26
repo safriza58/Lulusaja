@@ -13,7 +13,7 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
     issuer: 'Kementerian PANRB Republik Indonesia',
     publicationDate: '2024-07-29',
     verifiedAt: '2026-12-25',
-    url: 'https://jdih.menpan.go.id/',
+    url: 'https://jdih.menpan.go.id/dokumen-hukum/keputusan-menteri-pendayagunaan-aparatur-negara-dan-reformasi-birokrasi-nomor-321-tahun-2024-tentang-1851',
     status: 'Referensi Historis',
     curriculumVersion: 'SKD_2024',
     summary:
@@ -29,7 +29,7 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
     durationMinutesNormal: 100,
     durationMinutesDisabilityNetra: 130,
     sourceNote:
-      'Terverifikasi dari direktori resmi BKN dan ringkasan JDIH KemenPANRB (2024-07-29). Tautan mengarah ke portal induk jdih.menpan.go.id karena file PDF langsung memakai URL dinamis; gunakan nomor keputusan untuk mencari salinan resmi.',
+      'Referensi historis TA 2024 terverifikasi dari publikasi resmi KemenPANRB (2024-07-29). Disimpan terpisah dari regulasi periode terbaru.',
   },
   {
     id: 'reg-kepmenpanrb-674-2026',
@@ -38,23 +38,23 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
       'Mekanisme Seleksi Pengadaan Pegawai Negeri Sipil dan Nilai Ambang Batas Seleksi Kompetensi Dasar Tahun Anggaran 2026',
     issuer: 'Kementerian PANRB Republik Indonesia (ditetapkan oleh Menteri PANRB Rini Widyantini)',
     publicationDate: '2026-11-20',
-    verifiedAt: '2026-12-25',
-    url: 'https://jdih.menpan.go.id/',
+    verifiedAt: '2026-12-26',
+    url: 'https://data-jdih.menpan.go.id/dokumen/2026kepmenpanrb674.pdf',
     status: 'Berlaku',
     curriculumVersion: 'SKD_2026_2027',
     summary:
       'Mengatur mekanisme seleksi CPNS dan ambang batas SKD TA 2026 (110 soal: 30 TWK, 35 TIU, 45 TKP; 100 menit umum / 130 menit disabilitas sensorik netra; maks 550). PG Umum: TWK 65, TIU 80, TKP 166. Cumlaude/Diaspora: kumulatif 311, TIU 85. Disabilitas/Papua: kumulatif 286, TIU 60. Olahragawan berprestasi: nilai terendah pelamar kebutuhan khusus tersebut. Tersedia opsi memakai nilai SKD 2024 bagi pelamar memenuhi syarat.',
     keyChanges: [
-      'Ambang batas kebutuhan umum & kebutuhan khusus terkonfirmasi dari publikasi KepmenPANRB No. 674 Tahun 2026 (ditetapkan 20 November 2026).',
-      'Opsi penggunaan kembali nilai SKD 2024 bagi peserta yang memenuhi persyaratan regulasi.',
-      'Rincian per-submateri baru (mis. Penalaran Induktif, Perbandingan Kuantitatif multi-data, Matriks 3×3, Adaptasi TIK) ditandai Menunggu Verifikasi PDF Resmi JDIH sebelum diklaim sebagai perubahan resmi penuh.',
+      'Judul, penandatangan (Rini Widyantini), dan tanggal penetapan (20 November 2026) terverifikasi langsung pada metadata PDF resmi data-jdih.menpan.go.id.',
+      'Ambang batas kebutuhan umum (TWK 65, TIU 80, TKP 166) dan format 110 soal / 100 menit terkonfirmasi dari beberapa publikasi.',
+      'Rincian redaksi per-submateri baru (mis. Penalaran Induktif, Perbandingan Kuantitatif multi-data, Matriks 3×3, Adaptasi TIK) tetap ditandai Menunggu Verifikasi Lampiran PDF Resmi sebelum diklaim sebagai perubahan resmi penuh.',
     ],
     passingGradesUmum: { TWK: 65, TIU: 80, TKP: 166 },
     questionCounts: { TWK: 30, TIU: 35, TKP: 45 },
     durationMinutesNormal: 100,
     durationMinutesDisabilityNetra: 130,
     sourceNote:
-      'Nomor, tanggal penetapan (20 November 2026), ambang batas, jumlah soal, dan durasi terkonfirmasi melalui penelusuran web resmi/berita publik. Detail redaksi sub-materi kisi-kisi masih berstatus Pending Verification terhadap salinan PDF resmi 24 halaman di jdih.menpan.go.id.',
+      'Metadata PDF resmi (2026kepmenpanrb674.pdf) terverifikasi pada 2026-12-26 via penelusuran JDIH KemenPANRB. Seluruh lampiran sub-materi terperinci tetap perlu verifikasi editor terhadap teks lengkap PDF resmi sebelum klaim definitif.',
   },
 ];
 

@@ -56,6 +56,7 @@ export interface VerifiedAuthUser {
   customClaimRole?: string;
   customClaimEntitlement?: string;
   subscriptionTier: Exclude<SubscriptionTier, 'OWNER_LIFETIME'>;
+  subscriptionExpiresAt?: string | null;
   authTimeSeconds?: number;
   signInProvider?: string;
 }
@@ -128,6 +129,10 @@ export async function verifyBearerIdToken(token: string): Promise<VerifiedAuthUs
     const claimTier = decoded.subscriptionTier;
     const subscriptionTier: Exclude<SubscriptionTier, 'OWNER_LIFETIME'> =
       claimTier === 'PRO_AI' || claimTier === 'PREMIUM' ? claimTier : 'FREE';
+    const subscriptionExpiresAt =
+      typeof decoded.subscriptionExpiresAt === 'string'
+        ? decoded.subscriptionExpiresAt
+        : null;
 
     return {
       uid: decoded.uid,
@@ -140,6 +145,7 @@ export async function verifyBearerIdToken(token: string): Promise<VerifiedAuthUs
       customClaimRole: roleClaim,
       customClaimEntitlement: entitlementClaim,
       subscriptionTier,
+      subscriptionExpiresAt,
       authTimeSeconds: typeof decoded.auth_time === 'number' ? decoded.auth_time : undefined,
       signInProvider: firebaseMeta.sign_in_provider,
     };

@@ -78,6 +78,7 @@ export function CatSimulationView({
   const [result, setResult] = useState<ExamResultSummary | null>(null);
   const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const questionEnterRef = useRef<number>(Date.now());
+  const answerSeqRef = useRef<Map<string, number>>(new Map());
   const autoSubmittedRef = useRef(false);
 
   const startPackage = useCallback(
@@ -223,6 +224,9 @@ export function CatSimulationView({
 
     setSavingStatus('saving');
     try {
+      const nextSeq = (answerSeqRef.current.get(questionId) ?? 0) + 1;
+      answerSeqRef.current.set(questionId, nextSeq);
+      const savedAtMs = Date.now();
       const sessionToken = getExamSessionToken(session.sessionId);
       const res = await authorizedFetch(
         '/api/exam/save',
@@ -235,6 +239,8 @@ export function CatSimulationView({
             uncertain,
             timeSpentSeconds: newAnswer.timeSpentSeconds,
             currentIndex: nextIndex ?? session.currentIndex,
+            clientSeq: nextSeq,
+            savedAtMs,
           }),
         },
         sessionToken

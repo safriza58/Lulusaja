@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
 import { ArrowRight, CheckCircle2, Compass, X } from 'lucide-react';
+import {
+  buildDiagnosticQuestions,
+  getEligibleDiagnosticSizes,
+  type DiagnosticSize,
+} from '../lib/learningEngine';
 import type {
   ExamCategory,
   OnboardingPreferences,
@@ -47,14 +52,13 @@ export function OnboardingModal({
     initialPrefs.dailyDurationMinutes
   );
   const [targetExamDate, setTargetExamDate] = useState(initialPrefs.targetExamDate || '');
+  const [diagnosticSize, setDiagnosticSize] = useState<DiagnosticSize>(9);
 
-  // Optional 5-question diagnostic (2 TWK, 2 TIU, 1 TKP)
-  const diagnosticQuestions = useMemo(() => {
-    const twk = questions.filter((q) => q.category === 'TWK').slice(0, 2);
-    const tiu = questions.filter((q) => q.category === 'TIU').slice(0, 2);
-    const tkp = questions.filter((q) => q.category === 'TKP').slice(0, 1);
-    return [...twk, ...tiu, ...tkp];
-  }, [questions]);
+  const eligibleSizes = useMemo(() => getEligibleDiagnosticSizes(questions), [questions]);
+  const diagnosticQuestions = useMemo(
+    () => buildDiagnosticQuestions(questions, diagnosticSize),
+    [questions, diagnosticSize]
+  );
 
   const [diagIdx, setDiagIdx] = useState(0);
   const [diagAnswers, setDiagAnswers] = useState<Record<string, OptionKey>>({});
@@ -229,6 +233,32 @@ export function OnboardingModal({
                 onChange={(e) => setTargetExamDate(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
               />
+            </div>
+
+            <div>
+              <p className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                5. Ukuran tes diagnostik (opsional, diseimbangkan per submateri)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {eligibleSizes.map((s) => (
+                  <button
+                    key={s.size}
+                    type="button"
+                    disabled={!s.enabled}
+                    onClick={() => setDiagnosticSize(s.size)}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                      diagnosticSize === s.size && s.enabled
+                        ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/50 text-blue-900 dark:text-blue-200 font-semibold'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                    } ${!s.enabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <p>{s.size} soal</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {s.enabled ? 'Tersedia' : `Butuh ${s.size} soal unik`}
+                    </p>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">

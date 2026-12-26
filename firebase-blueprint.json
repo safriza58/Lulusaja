@@ -275,6 +275,48 @@
     "/pipeline_logs/{logId}": {
       "schema": { "$ref": "#/entities/PipelineLog" },
       "description": "Log eksekusi pipeline konten & worker (khusus admin, append-only)."
+    },
+    "/question_public_content/{questionId}": {
+      "description": "Konten soal publik tanpa kunci jawaban, bobot TKP, atau pembahasan (server-managed)."
+    },
+    "/question_answer_keys/{questionId}": {
+      "description": "Kunci jawaban, bobot skor TKP, dan pembahasan rahasia (STRICT server-only, klien ditolak)."
+    },
+    "/question_versions/{versionId}": {
+      "description": "Snapshot versi per-soal immutable untuk konsistensi riwayat ujian (server-only)."
+    },
+    "/exam_sessions/{sessionId}": {
+      "description": "Metadata sesi CAT ringan + daftar referensi versi soal immutable (server-only)."
+    },
+    "/exam_sessions/{sessionId}/answers/{questionId}": {
+      "description": "Jawaban peserta per-soal dengan clientSeq monotonic guard pencegah race overwrite (server-only)."
+    },
+    "/system_settings/{settingId}": {
+      "description": "Metadata sistem termasuk catalog_meta untuk invalidasi cache lintas instance Cloud Run."
+    },
+    "/ai_cache/{cacheKey}": {
+      "description": "Cache respons AI dengan TTL untuk efisiensi biaya (server-only)."
+    },
+    "/ai_usage/{dateKey}": {
+      "description": "Agregat harian biaya & panggilan AI global (server-only)."
+    },
+    "/ai_usage/{dateKey}/users/{userKeyHash}": {
+      "description": "Kuota harian AI per pengguna (hash) agar dokumen tidak membesar tanpa batas (server-only)."
+    },
+    "/ai_budget_reservations/{reservationId}": {
+      "description": "Reservasi anggaran AI dua fase sebelum pemanggilan Gemini (server-only)."
+    },
+    "/official_sources/{sourceId}": {
+      "description": "Snapshot monitoring portal resmi pemerintah per sumber (server-only)."
+    },
+    "/scheduled_jobs/{jobId}": {
+      "description": "Konfigurasi jadwal tugas otomatis (khusus admin/server)."
+    },
+    "/job_runs/{jobRunId}": {
+      "description": "Riwayat eksekusi job idempoten dengan retry & status (khusus admin/server)."
+    },
+    "/distributed_locks/{jobName}": {
+      "description": "Lock terdistribusi ber-TTL untuk mencegah eksekusi job ganda (server-only)."
     }
   }
 }

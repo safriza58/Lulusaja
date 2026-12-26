@@ -3,20 +3,63 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getApps, getApp, initializeApp } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { FieldPath, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type {
   ContentPipelineLog,
   ExamAnswerRecord,
+  ExamCategory,
   ExamResultSummary,
   ExamScoringConfig,
+  OptionKey,
   PublicExamQuestion,
   Question,
   UpdateScheduleConfig,
 } from '../src/types.ts';
 import type { SourceSnapshotRecord } from './sourceMonitor.ts';
+import {
+  buildQuestionVersionId,
+  classifyQuestionPool,
+  computeCatalogCounts,
+  decodeCursor,
+  encodeCursor,
+  hashUserKey,
+  reassembleQuestionFromSplit,
+  splitQuestionForStorage,
+  type CatalogMetaDoc,
+  type PerQuestionVersionDoc,
+  type QuestionAnswerKeyDoc,
+  type QuestionMetadataDoc,
+  type QuestionPoolType,
+  type QuestionPublicContentDoc,
+} from './questionStorage.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+export interface StoredExamQuestionRef {
+  questionId: string;
+  versionId: string;
+  orderIndex: number;
+  optionOrder?: OptionKey[];
+}
+
+export interface StoredExamSessionMeta {
+  sessionId: string;
+  sessionAccessToken: string;
+  packageId: string;
+  packageTitle: string;
+  userId: string;
+  startedAtMs: number;
+  endsAtMs: number;
+  durationSeconds: number;
+  configSnapshot: ExamScoringConfig;
+  questionBankVersion: string;
+  questionRefs: StoredExamQuestionRef[];
+  currentIndex: number;
+  submitted: boolean;
+  submittedAtMs?: number;
+  resultId?: string;
+}
 
 export interface StoredExamSession {
   sessionId: string;
@@ -43,7 +86,7 @@ export interface StoredQuestionBankVersion {
   publishedAt: string;
   questionCount: number;
   actor: string;
-  questions: Question[];
+  questions?: Question[];
 }
 
 export interface StoredAiCacheEntry {
@@ -62,7 +105,54 @@ export interface StoredAiUsageState {
   estimatedInputTokens: number;
   estimatedOutputTokens: number;
   estimatedCostUsd: number;
+  reservedCostUsd?: number;
   userCounts: Record<string, number>;
+}
+
+export interface StoredAiBudgetReservation {
+  reservationId: string;
+  dateKey: string;
+  userKeyHash: string;
+  reservedCostUsd: number;
+  actualCostUsd?: number;
+  status: 'reserved' | 'committed' | 'released';
+  createdAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface StoredQuestionReport {
+  id: string;
+  userId: string;
+  userName: string;
+  questionId: string;
+  reason: string;
+  status: 'open' | 'reviewed' | 'resolved' | 'rejected';
+  editorNote?: string;
+  revisionVersionId?: string;
+  studentNotified?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+export interface StoredNotification {
+  id: string;
+  userId: string;
+  title: string;
+  message: string;
+  type: 'reminder' | 'tryout' | 'result' | 'milestone' | 'system';
+  read: boolean;
+  createdAt: string;
+}
+
+export interface StoredAuditLog {
+  id: string;
+  actorUid: string;
+  actorEmail?: string;
+  action: string;
+  detail: string;
+  createdAt: string;
 }
 
 export interface StoredJobRunRecord {
@@ -93,6 +183,20 @@ export interface PersistentStoreStatus {
   storageBlocker: string | null;
   projectId: string | null;
   databaseId: string | null;
+  schemaMode: 'per-question-v6';
+}
+
+export interface QuestionPageResult<T> {
+  items: T[];
+  nextCursor: string | null;
+  hasMore: boolean;
+  catalogVersion: string;
+}
+
+export interface SaveAnswerResult {
+  saved: boolean;
+  reason?: 'STALE_WRITE' | 'SUBMITTED' | 'NOT_FOUND' | 'EXPIRED';
+  clientSeq?: number;
 }
 
 export interface PersistentSnapshot {
@@ -100,39 +204,67 @@ export interface PersistentSnapshot {
   results: Record<string, ExamResultSummary>;
   publishedBank: Question[];
   publishedBankVersion: string;
+  catalogMeta?: CatalogMetaDoc;
   bankVersions: StoredQuestionBankVersion[];
   scoringConfig: ExamScoringConfig | null;
   aiCache: Record<string, StoredAiCacheEntry>;
   aiUsage: StoredAiUsageState;
+  aiReservations?: Record<string, StoredAiBudgetReservation>;
   pipelineSchedule: UpdateScheduleConfig | null;
   pipelineLogs: ContentPipelineLog[];
   sourceSnapshots: SourceSnapshotRecord[];
   jobRuns: StoredJobRunRecord[];
   locks: Record<string, StoredDistributedLock>;
+  questionReports?: StoredQuestionReport[];
+  notifications?: StoredNotification[];
+  auditLogs?: StoredAuditLog[];
 }
 
 export interface PersistentStore {
   getStatus(): PersistentStoreStatus;
 
-  // Exam sessions & results (confidential exam pool separated from public responses)
+  // Exam sessions, independent answers & immutable results
   saveExamSession(session: StoredExamSession): Promise<void>;
   getExamSession(sessionId: string): Promise<StoredExamSession | null>;
-  saveExamResult(result: ExamResultSummary): Promise<void>;
+  saveExamAnswer(
+    sessionId: string,
+    answer: ExamAnswerRecord,
+    options?: { clientSeq?: number; savedAtMs?: number; currentIndex?: number }
+  ): Promise<SaveAnswerResult>;
+  saveExamResult(result: ExamResultSummary, userId?: string): Promise<void>;
+  getExamResult(resultId: string): Promise<ExamResultSummary | null>;
 
-  // Question bank & immutable version snapshots
-  savePublishedBank(
-    questions: Question[],
-    version: string,
-    actor: string
-  ): Promise<void>;
+  // Per-question catalog, immutable version snapshots & cross-instance cache metadata
+  savePublishedBank(questions: Question[], version: string, actor: string): Promise<void>;
+  saveQuestionItem(
+    question: Question,
+    actor: string,
+    note?: string
+  ): Promise<{ versionId: string; catalogVersion: string }>;
+  getCatalogMeta(): Promise<CatalogMetaDoc | null>;
   getPublishedBank(): Promise<{ questions: Question[]; version: string } | null>;
+  getQuestionById(questionId: string): Promise<Question | null>;
+  getPublicQuestionById(questionId: string): Promise<PublicExamQuestion | null>;
+  getQuestionVersion(versionId: string): Promise<PerQuestionVersionDoc | null>;
+  listPublicQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<PublicExamQuestion>>;
+  listQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<Question>>;
   listBankVersions(): Promise<StoredQuestionBankVersion[]>;
 
   // Scoring config
   saveScoringConfig(config: ExamScoringConfig): Promise<void>;
   getScoringConfig(): Promise<ExamScoringConfig | null>;
 
-  // Persistent AI cache & multi-instance budget/quota tracking
+  // Persistent AI cache, bounded per-user usage & two-phase budget reservations
   getAiCache(key: string): Promise<StoredAiCacheEntry | null>;
   setAiCache(entry: StoredAiCacheEntry): Promise<void>;
   getAiCacheCount(): Promise<number>;
@@ -150,8 +282,44 @@ export interface PersistentStore {
     globalBudgetUsd?: number;
     userDailyCap?: number;
   }): Promise<{ allowed: boolean; reason?: 'GLOBAL_BUDGET' | 'USER_QUOTA'; state: StoredAiUsageState }>;
+  reserveAiBudget(params: {
+    dateKey: string;
+    userKey: string;
+    estimatedCostUsd: number;
+    globalBudgetUsd: number;
+    userDailyCap: number;
+    ttlMs?: number;
+  }): Promise<{ allowed: boolean; reason?: 'GLOBAL_BUDGET' | 'USER_QUOTA'; reservationId?: string }>;
+  settleAiBudgetReservation(params: {
+    reservationId: string;
+    committed: boolean;
+    actualCostUsd?: number;
+    inputTokensDelta?: number;
+    outputTokensDelta?: number;
+  }): Promise<void>;
 
-  // Pipeline state, snapshots, logs, and scheduler execution records
+  // Question reports, notifications & audit logs
+  createQuestionReport(report: StoredQuestionReport): Promise<StoredQuestionReport>;
+  listQuestionReports(params?: {
+    status?: StoredQuestionReport['status'];
+    userId?: string;
+    limit?: number;
+  }): Promise<StoredQuestionReport[]>;
+  updateQuestionReport(
+    reportId: string,
+    patch: Partial<
+      Pick<
+        StoredQuestionReport,
+        'status' | 'editorNote' | 'revisionVersionId' | 'resolvedAt' | 'resolvedBy' | 'studentNotified'
+      >
+    >
+  ): Promise<StoredQuestionReport | null>;
+  createNotification(notification: StoredNotification): Promise<StoredNotification>;
+  listUserNotifications(userId: string, limit?: number): Promise<StoredNotification[]>;
+  appendAuditLog(log: StoredAuditLog): Promise<void>;
+  listAuditLogs(limit?: number): Promise<StoredAuditLog[]>;
+
+  // Pipeline state, per-source snapshots, logs, and scheduler execution records
   savePipelineSchedule(schedule: UpdateScheduleConfig): Promise<void>;
   getPipelineSchedule(): Promise<UpdateScheduleConfig | null>;
   appendPipelineLog(log: ContentPipelineLog): Promise<void>;
@@ -177,27 +345,112 @@ function emptyAiUsage(dateKey: string): StoredAiUsageState {
     estimatedInputTokens: 0,
     estimatedOutputTokens: 0,
     estimatedCostUsd: 0,
+    reservedCostUsd: 0,
     userCounts: {},
   };
 }
 
+function applyOptionOrder(
+  question: Question,
+  optionOrder?: OptionKey[]
+): { internalQuestion: Question; publicQuestion: PublicExamQuestion } {
+  const keys: OptionKey[] = ['A', 'B', 'C', 'D', 'E'];
+  let options = question.options.map((o) => ({ ...o }));
+  let figuralOptionCells = question.figuralSpec?.optionCells.map((oc) => ({ ...oc }));
+  let correctKey = question.correctKey;
+
+  if (optionOrder && optionOrder.length === 5 && options.length === 5) {
+    const byOrigKey = new Map(options.map((o) => [o.key, o]));
+    let newCorrect: OptionKey | undefined;
+    options = optionOrder.map((origKey, idx) => {
+      const matched = byOrigKey.get(origKey) || options[idx];
+      const nextKey = keys[idx];
+      if (question.correctKey && matched.key === question.correctKey) {
+        newCorrect = nextKey;
+      }
+      return { ...matched, key: nextKey };
+    });
+    correctKey = newCorrect;
+    if (figuralOptionCells && figuralOptionCells.length === 5) {
+      const cellMap = new Map(figuralOptionCells.map((c) => [c.key, c]));
+      figuralOptionCells = optionOrder.map((origKey, idx) => {
+        const matched = cellMap.get(origKey) || figuralOptionCells![idx];
+        return { ...matched, key: keys[idx] };
+      });
+    }
+  }
+
+  const internalQuestion: Question = {
+    ...question,
+    options,
+    correctKey,
+    figuralSpec:
+      question.figuralSpec && figuralOptionCells
+        ? { ...question.figuralSpec, optionCells: figuralOptionCells }
+        : question.figuralSpec,
+  };
+
+  const publicQuestion: PublicExamQuestion = {
+    id: internalQuestion.id,
+    category: internalQuestion.category,
+    subcategory: internalQuestion.subcategory,
+    difficulty: internalQuestion.difficulty,
+    prompt: internalQuestion.prompt,
+    ...(internalQuestion.latex ? { latex: internalQuestion.latex } : {}),
+    ...(internalQuestion.tableData ? { tableData: internalQuestion.tableData } : {}),
+    ...(internalQuestion.svgDiagramType ? { svgDiagramType: internalQuestion.svgDiagramType } : {}),
+    ...(internalQuestion.figuralSpec
+      ? {
+          figuralSpec: {
+            mode: internalQuestion.figuralSpec.mode,
+            cells: internalQuestion.figuralSpec.cells,
+            optionCells: internalQuestion.figuralSpec.optionCells,
+          },
+        }
+      : {}),
+    options: internalQuestion.options.map((o) => ({
+      ...(o.optionId ? { optionId: o.optionId } : {}),
+      key: o.key,
+      text: o.text,
+    })),
+    curriculumVersion: internalQuestion.curriculumVersion,
+    contentOrigin: internalQuestion.contentOrigin,
+    isHots: internalQuestion.isHots,
+    estimatedSeconds: internalQuestion.estimatedSeconds,
+  };
+
+  return { internalQuestion, publicQuestion };
+}
+
 /**
  * Explicit in-memory store used ONLY when Firestore Admin SDK is unavailable
- * (e.g., Google-hosted Starter Tier project without IAM/billing).
- * Never claims durability; exposes exact blocker in getStatus().
+ * (e.g., Starter Tier without IAM/billing) or in unit tests.
+ * Uses the exact same per-question split, cursor pagination, answer seq guards,
+ * and two-phase AI budget reservation semantics as FirestorePersistentStore.
  */
 export class VolatileMemoryStore implements PersistentStore {
   private sessions = new Map<string, StoredExamSession>();
+  private answerSeqs = new Map<string, number>();
+  private answerTimes = new Map<string, number>();
   private results = new Map<string, ExamResultSummary>();
-  private publishedBank: Question[] | null = null;
-  private publishedBankVersion = '';
+
+  private questionMeta = new Map<string, QuestionMetadataDoc>();
+  private questionPublic = new Map<string, QuestionPublicContentDoc>();
+  private questionKeys = new Map<string, QuestionAnswerKeyDoc>();
+  private questionVersions = new Map<string, PerQuestionVersionDoc>();
+  private catalogMeta: CatalogMetaDoc | null = null;
   private bankVersions: StoredQuestionBankVersion[] = [];
+
   private scoringConfig: ExamScoringConfig | null = null;
   private aiCache = new Map<string, StoredAiCacheEntry>();
   private aiUsage: StoredAiUsageState = emptyAiUsage(new Date().toISOString().slice(0, 10));
+  private aiReservations = new Map<string, StoredAiBudgetReservation>();
+  private questionReports = new Map<string, StoredQuestionReport>();
+  private notifications = new Map<string, StoredNotification>();
+  private auditLogs: StoredAuditLog[] = [];
   private pipelineSchedule: UpdateScheduleConfig | null = null;
   private pipelineLogs: ContentPipelineLog[] = [];
-  private sourceSnapshots: SourceSnapshotRecord[] = [];
+  private sourceSnapshots = new Map<string, SourceSnapshotRecord>();
   private jobRuns: StoredJobRunRecord[] = [];
   private locks = new Map<string, StoredDistributedLock>();
 
@@ -216,6 +469,7 @@ export class VolatileMemoryStore implements PersistentStore {
         'Proyek Firebase berada pada Starter Tier (tanpa IAM/billing untuk firebase-admin Firestore). Aktifkan billing & set ENABLE_FIRESTORE_ADMIN=true untuk persistensi penuh lintas restart/instance Cloud Run.',
       projectId: options?.projectId ?? null,
       databaseId: options?.databaseId ?? null,
+      schemaMode: 'per-question-v6',
     };
   }
 
@@ -223,21 +477,41 @@ export class VolatileMemoryStore implements PersistentStore {
     return { ...this.status };
   }
 
+  private getAllReassembledQuestions(): Question[] {
+    const out: Question[] = [];
+    const sortedIds = Array.from(this.questionMeta.keys()).sort();
+    for (const id of sortedIds) {
+      const meta = this.questionMeta.get(id);
+      const pub = this.questionPublic.get(id);
+      const key = this.questionKeys.get(id);
+      if (meta && pub && key) {
+        out.push(reassembleQuestionFromSplit(meta, pub, key));
+      }
+    }
+    return out;
+  }
+
   exportSnapshot(): PersistentSnapshot {
+    const allQuestions = this.getAllReassembledQuestions();
     return structuredClone({
       sessions: Object.fromEntries(this.sessions.entries()),
       results: Object.fromEntries(this.results.entries()),
-      publishedBank: this.publishedBank || [],
-      publishedBankVersion: this.publishedBankVersion,
+      publishedBank: allQuestions,
+      publishedBankVersion: this.catalogMeta?.catalogVersion || '',
+      catalogMeta: this.catalogMeta || undefined,
       bankVersions: this.bankVersions,
       scoringConfig: this.scoringConfig,
       aiCache: Object.fromEntries(this.aiCache.entries()),
       aiUsage: this.aiUsage,
+      aiReservations: Object.fromEntries(this.aiReservations.entries()),
       pipelineSchedule: this.pipelineSchedule,
       pipelineLogs: this.pipelineLogs,
-      sourceSnapshots: this.sourceSnapshots,
+      sourceSnapshots: Array.from(this.sourceSnapshots.values()),
       jobRuns: this.jobRuns,
       locks: Object.fromEntries(this.locks.entries()),
+      questionReports: Array.from(this.questionReports.values()),
+      notifications: Array.from(this.notifications.values()),
+      auditLogs: this.auditLogs,
     });
   }
 
@@ -245,21 +519,61 @@ export class VolatileMemoryStore implements PersistentStore {
     const cloned = structuredClone(snapshot);
     this.sessions = new Map(Object.entries(cloned.sessions));
     this.results = new Map(Object.entries(cloned.results));
-    this.publishedBank = cloned.publishedBank.length > 0 ? cloned.publishedBank : null;
-    this.publishedBankVersion = cloned.publishedBankVersion;
+    this.questionMeta.clear();
+    this.questionPublic.clear();
+    this.questionKeys.clear();
+    this.questionVersions.clear();
+    for (const q of cloned.publishedBank || []) {
+      const split = splitQuestionForStorage(q, 'snapshot-import');
+      this.questionMeta.set(q.id, split.metadata);
+      this.questionPublic.set(q.id, split.publicContent);
+      this.questionKeys.set(q.id, split.answerKey);
+      this.questionVersions.set(split.versionDoc.versionId, split.versionDoc);
+    }
+    if (cloned.catalogMeta) {
+      this.catalogMeta = cloned.catalogMeta;
+    } else if (cloned.publishedBankVersion) {
+      const counts = computeCatalogCounts(cloned.publishedBank || []);
+      this.catalogMeta = {
+        catalogVersion: cloned.publishedBankVersion,
+        catalogSeq: 1,
+        readMode: 'per-question',
+        ...counts,
+        updatedAt: new Date().toISOString(),
+        updatedBy: 'snapshot-import',
+      };
+    }
     this.bankVersions = cloned.bankVersions;
     this.scoringConfig = cloned.scoringConfig;
     this.aiCache = new Map(Object.entries(cloned.aiCache));
     this.aiUsage = cloned.aiUsage;
+    this.aiReservations = new Map(Object.entries(cloned.aiReservations || {}));
     this.pipelineSchedule = cloned.pipelineSchedule;
     this.pipelineLogs = cloned.pipelineLogs;
-    this.sourceSnapshots = cloned.sourceSnapshots;
+    this.sourceSnapshots = new Map((cloned.sourceSnapshots || []).map((s) => [s.sourceId, s]));
     this.jobRuns = cloned.jobRuns;
     this.locks = new Map(Object.entries(cloned.locks));
+    this.questionReports = new Map((cloned.questionReports || []).map((r) => [r.id, r]));
+    this.notifications = new Map((cloned.notifications || []).map((n) => [n.id, n]));
+    this.auditLogs = cloned.auditLogs || [];
   }
 
   async saveExamSession(session: StoredExamSession): Promise<void> {
     this.sessions.set(session.sessionId, structuredClone(session));
+    for (const q of session.questions) {
+      const verId = buildQuestionVersionId(q.id, q.version || 1);
+      if (!this.questionVersions.has(verId)) {
+        this.questionVersions.set(verId, {
+          versionId: verId,
+          questionId: q.id,
+          version: Math.max(1, Math.round(q.version || 1)),
+          publishedAt: q.updatedAt || new Date().toISOString(),
+          actor: 'session-snapshot',
+          note: 'Immutable session question version',
+          question: structuredClone(q),
+        });
+      }
+    }
   }
 
   async getExamSession(sessionId: string): Promise<StoredExamSession | null> {
@@ -267,28 +581,208 @@ export class VolatileMemoryStore implements PersistentStore {
     return found ? structuredClone(found) : null;
   }
 
-  async saveExamResult(result: ExamResultSummary): Promise<void> {
+  async saveExamAnswer(
+    sessionId: string,
+    answer: ExamAnswerRecord,
+    options?: { clientSeq?: number; savedAtMs?: number; currentIndex?: number }
+  ): Promise<SaveAnswerResult> {
+    const session = this.sessions.get(sessionId);
+    if (!session) return { saved: false, reason: 'NOT_FOUND' };
+    if (session.submitted) return { saved: false, reason: 'SUBMITTED' };
+    if (Date.now() > session.endsAtMs + 2000) return { saved: false, reason: 'EXPIRED' };
+
+    const key = `${sessionId}::${answer.questionId}`;
+    const incomingSeq = options?.clientSeq;
+    const incomingTimeMs = options?.savedAtMs ?? (Date.parse(answer.savedAt) || Date.now());
+    const prevSeq = this.answerSeqs.get(key);
+    const prevTimeMs = this.answerTimes.get(key);
+
+    if (typeof incomingSeq === 'number' && typeof prevSeq === 'number' && incomingSeq < prevSeq) {
+      return { saved: false, reason: 'STALE_WRITE', clientSeq: prevSeq };
+    }
+    if (
+      typeof incomingSeq !== 'number' &&
+      typeof prevTimeMs === 'number' &&
+      incomingTimeMs < prevTimeMs
+    ) {
+      return { saved: false, reason: 'STALE_WRITE' };
+    }
+
+    session.answers[answer.questionId] = structuredClone(answer);
+    if (typeof options?.currentIndex === 'number') {
+      session.currentIndex = Math.min(
+        Math.max(0, session.publicQuestions.length - 1),
+        Math.max(0, options.currentIndex)
+      );
+    }
+    const nextSeq = typeof incomingSeq === 'number' ? incomingSeq : (prevSeq ?? 0) + 1;
+    this.answerSeqs.set(key, nextSeq);
+    this.answerTimes.set(key, incomingTimeMs);
+    return { saved: true, clientSeq: nextSeq };
+  }
+
+  async saveExamResult(result: ExamResultSummary, _userId?: string): Promise<void> {
     this.results.set(result.resultId, structuredClone(result));
   }
 
+  async getExamResult(resultId: string): Promise<ExamResultSummary | null> {
+    const found = this.results.get(resultId);
+    return found ? structuredClone(found) : null;
+  }
+
   async savePublishedBank(questions: Question[], version: string, actor: string): Promise<void> {
-    this.publishedBank = structuredClone(questions);
-    this.publishedBankVersion = version;
+    const nowIso = new Date().toISOString();
+    for (const q of questions) {
+      const split = splitQuestionForStorage(q, actor, `Batch publish ${version}`);
+      this.questionMeta.set(q.id, split.metadata);
+      this.questionPublic.set(q.id, split.publicContent);
+      this.questionKeys.set(q.id, split.answerKey);
+      this.questionVersions.set(split.versionDoc.versionId, split.versionDoc);
+    }
+    const nextSeq = (this.catalogMeta?.catalogSeq || 0) + 1;
+    const allCurrent = this.getAllReassembledQuestions();
+    const counts = computeCatalogCounts(allCurrent);
+    this.catalogMeta = {
+      catalogVersion: version,
+      catalogSeq: nextSeq,
+      readMode: 'per-question',
+      ...counts,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    };
     this.bankVersions.unshift({
       version,
-      publishedAt: new Date().toISOString(),
+      publishedAt: nowIso,
       questionCount: questions.length,
       actor,
-      questions: structuredClone(questions),
     });
     if (this.bankVersions.length > 20) this.bankVersions.length = 20;
   }
 
+  async saveQuestionItem(
+    question: Question,
+    actor: string,
+    note: string = 'Pembaruan per-soal'
+  ): Promise<{ versionId: string; catalogVersion: string }> {
+    const existingMeta = this.questionMeta.get(question.id);
+    const nextVersion = existingMeta ? existingMeta.version + 1 : Math.max(1, question.version || 1);
+    const versionedQuestion: Question = {
+      ...structuredClone(question),
+      version: nextVersion,
+      updatedAt: new Date().toISOString(),
+    };
+    const split = splitQuestionForStorage(versionedQuestion, actor, note);
+    this.questionMeta.set(versionedQuestion.id, split.metadata);
+    this.questionPublic.set(versionedQuestion.id, split.publicContent);
+    this.questionKeys.set(versionedQuestion.id, split.answerKey);
+    this.questionVersions.set(split.versionDoc.versionId, split.versionDoc);
+
+    const nextSeq = (this.catalogMeta?.catalogSeq || 0) + 1;
+    const catalogVersion = `${versionedQuestion.updatedAt}#${nextSeq}`;
+    const counts = computeCatalogCounts(this.getAllReassembledQuestions());
+    this.catalogMeta = {
+      catalogVersion,
+      catalogSeq: nextSeq,
+      readMode: 'per-question',
+      ...counts,
+      updatedAt: versionedQuestion.updatedAt,
+      updatedBy: actor,
+    };
+    this.bankVersions.unshift({
+      version: catalogVersion,
+      publishedAt: versionedQuestion.updatedAt,
+      questionCount: counts.totalQuestions,
+      actor,
+    });
+    if (this.bankVersions.length > 20) this.bankVersions.length = 20;
+    return { versionId: split.versionDoc.versionId, catalogVersion };
+  }
+
+  async getCatalogMeta(): Promise<CatalogMetaDoc | null> {
+    return this.catalogMeta ? structuredClone(this.catalogMeta) : null;
+  }
+
   async getPublishedBank(): Promise<{ questions: Question[]; version: string } | null> {
-    if (!this.publishedBank) return null;
+    if (this.questionMeta.size === 0 || !this.catalogMeta) return null;
     return {
-      questions: structuredClone(this.publishedBank),
-      version: this.publishedBankVersion,
+      questions: structuredClone(this.getAllReassembledQuestions()),
+      version: this.catalogMeta.catalogVersion,
+    };
+  }
+
+  async getQuestionById(questionId: string): Promise<Question | null> {
+    const meta = this.questionMeta.get(questionId);
+    const pub = this.questionPublic.get(questionId);
+    const key = this.questionKeys.get(questionId);
+    if (!meta || !pub || !key) return null;
+    return structuredClone(reassembleQuestionFromSplit(meta, pub, key));
+  }
+
+  async getPublicQuestionById(questionId: string): Promise<PublicExamQuestion | null> {
+    const pub = this.questionPublic.get(questionId);
+    return pub ? structuredClone(pub.publicQuestion) : null;
+  }
+
+  async getQuestionVersion(versionId: string): Promise<PerQuestionVersionDoc | null> {
+    const doc = this.questionVersions.get(versionId);
+    return doc ? structuredClone(doc) : null;
+  }
+
+  async listPublicQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<PublicExamQuestion>> {
+    const pageLimit = Math.min(100, Math.max(1, params.limit || 20));
+    const afterId = decodeCursor(params.cursor);
+    const metas = Array.from(this.questionMeta.values())
+      .filter((m) => (!params.category ? true : m.category === params.category))
+      .filter((m) => (!params.pool ? true : m.poolType === params.pool))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const startIdx = afterId ? metas.findIndex((m) => m.id > afterId) : 0;
+    const slice = startIdx < 0 ? [] : metas.slice(startIdx, startIdx + pageLimit + 1);
+    const hasMore = slice.length > pageLimit;
+    const pageMetas = hasMore ? slice.slice(0, pageLimit) : slice;
+    const items = pageMetas
+      .map((m) => this.questionPublic.get(m.id)?.publicQuestion)
+      .filter((q): q is PublicExamQuestion => Boolean(q))
+      .map((q) => structuredClone(q));
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore && pageMetas.length > 0 ? encodeCursor(pageMetas[pageMetas.length - 1].id) : null,
+      catalogVersion: this.catalogMeta?.catalogVersion || '',
+    };
+  }
+
+  async listQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<Question>> {
+    const pageLimit = Math.min(100, Math.max(1, params.limit || 20));
+    const afterId = decodeCursor(params.cursor);
+    const metas = Array.from(this.questionMeta.values())
+      .filter((m) => (!params.category ? true : m.category === params.category))
+      .filter((m) => (!params.pool ? true : m.poolType === params.pool))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    const startIdx = afterId ? metas.findIndex((m) => m.id > afterId) : 0;
+    const slice = startIdx < 0 ? [] : metas.slice(startIdx, startIdx + pageLimit + 1);
+    const hasMore = slice.length > pageLimit;
+    const pageMetas = hasMore ? slice.slice(0, pageLimit) : slice;
+    const items: Question[] = [];
+    for (const m of pageMetas) {
+      const pub = this.questionPublic.get(m.id);
+      const key = this.questionKeys.get(m.id);
+      if (pub && key) items.push(structuredClone(reassembleQuestionFromSplit(m, pub, key)));
+    }
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore && pageMetas.length > 0 ? encodeCursor(pageMetas[pageMetas.length - 1].id) : null,
+      catalogVersion: this.catalogMeta?.catalogVersion || '',
     };
   }
 
@@ -354,16 +848,18 @@ export class VolatileMemoryStore implements PersistentStore {
       this.aiUsage = emptyAiUsage(params.dateKey);
     }
     const currentUserCount = this.aiUsage.userCounts[params.userKey] || 0;
+    const projectedCost =
+      this.aiUsage.estimatedCostUsd + (this.aiUsage.reservedCostUsd || 0) + (params.costUsdDelta || 0);
     if (
       typeof params.globalBudgetUsd === 'number' &&
-      this.aiUsage.estimatedCostUsd + (params.costUsdDelta || 0) > params.globalBudgetUsd &&
+      projectedCost > params.globalBudgetUsd &&
       (params.callsDelta || 0) > 0
     ) {
       return { allowed: false, reason: 'GLOBAL_BUDGET', state: structuredClone(this.aiUsage) };
     }
     if (
       typeof params.globalBudgetUsd === 'number' &&
-      this.aiUsage.estimatedCostUsd >= params.globalBudgetUsd &&
+      this.aiUsage.estimatedCostUsd + (this.aiUsage.reservedCostUsd || 0) >= params.globalBudgetUsd &&
       (params.userCountDelta || 0) > 0
     ) {
       return { allowed: false, reason: 'GLOBAL_BUDGET', state: structuredClone(this.aiUsage) };
@@ -390,6 +886,144 @@ export class VolatileMemoryStore implements PersistentStore {
     return { allowed: true, state: structuredClone(this.aiUsage) };
   }
 
+  async reserveAiBudget(params: {
+    dateKey: string;
+    userKey: string;
+    estimatedCostUsd: number;
+    globalBudgetUsd: number;
+    userDailyCap: number;
+    ttlMs?: number;
+  }): Promise<{ allowed: boolean; reason?: 'GLOBAL_BUDGET' | 'USER_QUOTA'; reservationId?: string }> {
+    if (this.aiUsage.dateKey !== params.dateKey) {
+      this.aiUsage = emptyAiUsage(params.dateKey);
+    }
+    const now = Date.now();
+    // Clean expired reservations automatically
+    for (const [id, r] of this.aiReservations.entries()) {
+      if (r.status === 'reserved' && r.expiresAtMs <= now) {
+        r.status = 'released';
+        this.aiUsage.reservedCostUsd = Math.max(
+          0,
+          Number(((this.aiUsage.reservedCostUsd || 0) - r.reservedCostUsd).toFixed(6))
+        );
+        this.aiReservations.set(id, r);
+      }
+    }
+    const currentUserCount = this.aiUsage.userCounts[params.userKey] || 0;
+    if (currentUserCount + 1 > params.userDailyCap) {
+      return { allowed: false, reason: 'USER_QUOTA' };
+    }
+    const projected =
+      this.aiUsage.estimatedCostUsd + (this.aiUsage.reservedCostUsd || 0) + params.estimatedCostUsd;
+    if (projected > params.globalBudgetUsd) {
+      return { allowed: false, reason: 'GLOBAL_BUDGET' };
+    }
+    const reservationId = `air-${crypto.randomBytes(6).toString('hex')}`;
+    const resRecord: StoredAiBudgetReservation = {
+      reservationId,
+      dateKey: params.dateKey,
+      userKeyHash: hashUserKey(params.userKey),
+      reservedCostUsd: Number(params.estimatedCostUsd.toFixed(6)),
+      status: 'reserved',
+      createdAtMs: now,
+      expiresAtMs: now + (params.ttlMs ?? 60_000),
+    };
+    this.aiReservations.set(reservationId, resRecord);
+    this.aiUsage.reservedCostUsd = Number(
+      ((this.aiUsage.reservedCostUsd || 0) + resRecord.reservedCostUsd).toFixed(6)
+    );
+    this.aiUsage.userCounts[params.userKey] = currentUserCount + 1;
+    return { allowed: true, reservationId };
+  }
+
+  async settleAiBudgetReservation(params: {
+    reservationId: string;
+    committed: boolean;
+    actualCostUsd?: number;
+    inputTokensDelta?: number;
+    outputTokensDelta?: number;
+  }): Promise<void> {
+    const r = this.aiReservations.get(params.reservationId);
+    if (!r || r.status !== 'reserved') return;
+    this.aiUsage.reservedCostUsd = Math.max(
+      0,
+      Number(((this.aiUsage.reservedCostUsd || 0) - r.reservedCostUsd).toFixed(6))
+    );
+    if (params.committed) {
+      r.status = 'committed';
+      r.actualCostUsd = Number((params.actualCostUsd ?? r.reservedCostUsd).toFixed(6));
+      this.aiUsage.totalCalls += 1;
+      this.aiUsage.estimatedInputTokens += params.inputTokensDelta || 0;
+      this.aiUsage.estimatedOutputTokens += params.outputTokensDelta || 0;
+      this.aiUsage.estimatedCostUsd = Number(
+        (this.aiUsage.estimatedCostUsd + r.actualCostUsd).toFixed(6)
+      );
+    } else {
+      r.status = 'released';
+    }
+    this.aiReservations.set(params.reservationId, r);
+  }
+
+  async createQuestionReport(report: StoredQuestionReport): Promise<StoredQuestionReport> {
+    this.questionReports.set(report.id, structuredClone(report));
+    return structuredClone(report);
+  }
+
+  async listQuestionReports(params?: {
+    status?: StoredQuestionReport['status'];
+    userId?: string;
+    limit?: number;
+  }): Promise<StoredQuestionReport[]> {
+    const list = Array.from(this.questionReports.values())
+      .filter((r) => (!params?.status ? true : r.status === params.status))
+      .filter((r) => (!params?.userId ? true : r.userId === params.userId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return structuredClone(list.slice(0, params?.limit ?? 100));
+  }
+
+  async updateQuestionReport(
+    reportId: string,
+    patch: Partial<
+      Pick<
+        StoredQuestionReport,
+        'status' | 'editorNote' | 'revisionVersionId' | 'resolvedAt' | 'resolvedBy' | 'studentNotified'
+      >
+    >
+  ): Promise<StoredQuestionReport | null> {
+    const existing = this.questionReports.get(reportId);
+    if (!existing) return null;
+    const updated: StoredQuestionReport = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.questionReports.set(reportId, updated);
+    return structuredClone(updated);
+  }
+
+  async createNotification(notification: StoredNotification): Promise<StoredNotification> {
+    this.notifications.set(notification.id, structuredClone(notification));
+    return structuredClone(notification);
+  }
+
+  async listUserNotifications(userId: string, limit: number = 30): Promise<StoredNotification[]> {
+    return structuredClone(
+      Array.from(this.notifications.values())
+        .filter((n) => n.userId === userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit)
+    );
+  }
+
+  async appendAuditLog(log: StoredAuditLog): Promise<void> {
+    this.auditLogs.unshift(structuredClone(log));
+    if (this.auditLogs.length > 500) this.auditLogs.length = 500;
+  }
+
+  async listAuditLogs(limit: number = 50): Promise<StoredAuditLog[]> {
+    return structuredClone(this.auditLogs.slice(0, limit));
+  }
+
   async savePipelineSchedule(schedule: UpdateScheduleConfig): Promise<void> {
     this.pipelineSchedule = structuredClone(schedule);
   }
@@ -408,11 +1042,13 @@ export class VolatileMemoryStore implements PersistentStore {
   }
 
   async saveSourceSnapshots(snapshots: SourceSnapshotRecord[]): Promise<void> {
-    this.sourceSnapshots = structuredClone(snapshots);
+    for (const s of snapshots) {
+      this.sourceSnapshots.set(s.sourceId, structuredClone(s));
+    }
   }
 
   async getSourceSnapshots(): Promise<SourceSnapshotRecord[]> {
-    return structuredClone(this.sourceSnapshots);
+    return structuredClone(Array.from(this.sourceSnapshots.values()));
   }
 
   async saveJobRun(run: StoredJobRunRecord): Promise<void> {
@@ -442,15 +1078,8 @@ export class VolatileMemoryStore implements PersistentStore {
   async acquireLock(jobName: string, owner: string, ttlMs: number): Promise<boolean> {
     const now = Date.now();
     const existing = this.locks.get(jobName);
-    if (existing && existing.expiresAtMs > now) {
-      return false;
-    }
-    this.locks.set(jobName, {
-      jobName,
-      owner,
-      lockedAtMs: now,
-      expiresAtMs: now + ttlMs,
-    });
+    if (existing && existing.expiresAtMs > now) return false;
+    this.locks.set(jobName, { jobName, owner, lockedAtMs: now, expiresAtMs: now + ttlMs });
     return true;
   }
 
@@ -460,9 +1089,7 @@ export class VolatileMemoryStore implements PersistentStore {
       return;
     }
     const existing = this.locks.get(jobName);
-    if (existing && existing.owner === owner) {
-      this.locks.delete(jobName);
-    }
+    if (existing && existing.owner === owner) this.locks.delete(jobName);
   }
 
   async listLocks(): Promise<StoredDistributedLock[]> {
@@ -475,8 +1102,13 @@ export class VolatileMemoryStore implements PersistentStore {
 }
 
 /**
- * Production Firestore Admin SDK persistent store (requires upgraded GCP project
- * with Cloud Billing & IAM role roles/datastore.user on runtime service account).
+ * Production Firestore Admin SDK persistent store (V6 per-question normalized schema).
+ * - Stores each question independently across questions, question_public_content,
+ *   question_answer_keys (server-only), and immutable question_versions.
+ * - Stores exam sessions lightweight + independent exam_sessions/{id}/answers/{qid} docs
+ *   to prevent concurrent answer overwrite races.
+ * - Uses bounded ai_usage/{dateKey}/users/{hash} + ai_budget_reservations docs.
+ * - Uses system_settings/catalog_meta for cross-instance cache invalidation.
  */
 export class FirestorePersistentStore implements PersistentStore {
   private readonly db: Firestore;
@@ -490,6 +1122,7 @@ export class FirestorePersistentStore implements PersistentStore {
       storageBlocker: null,
       projectId,
       databaseId,
+      schemaMode: 'per-question-v6',
     };
   }
 
@@ -498,38 +1131,412 @@ export class FirestorePersistentStore implements PersistentStore {
   }
 
   async saveExamSession(session: StoredExamSession): Promise<void> {
-    await this.db.collection('server_exam_sessions').doc(session.sessionId).set(session);
+    const questionRefs: StoredExamQuestionRef[] = session.questions.map((q, idx) => ({
+      questionId: q.id,
+      versionId: buildQuestionVersionId(q.id, q.version || 1),
+      orderIndex: idx,
+      optionOrder: q.options.map((o) => o.key),
+    }));
+
+    const meta: StoredExamSessionMeta = {
+      sessionId: session.sessionId,
+      sessionAccessToken: session.sessionAccessToken,
+      packageId: session.packageId,
+      packageTitle: session.packageTitle,
+      userId: session.userId,
+      startedAtMs: session.startedAtMs,
+      endsAtMs: session.endsAtMs,
+      durationSeconds: session.durationSeconds,
+      configSnapshot: session.configSnapshot,
+      questionBankVersion: session.questionBankVersion,
+      questionRefs,
+      currentIndex: session.currentIndex,
+      submitted: session.submitted,
+      ...(session.submittedAtMs ? { submittedAtMs: session.submittedAtMs } : {}),
+      ...(session.result?.resultId ? { resultId: session.result.resultId } : {}),
+    };
+
+    const batch = this.db.batch();
+    batch.set(this.db.collection('exam_sessions').doc(session.sessionId), meta);
+    for (const q of session.questions) {
+      const verId = buildQuestionVersionId(q.id, q.version || 1);
+      batch.set(
+        this.db.collection('question_versions').doc(verId),
+        {
+          versionId: verId,
+          questionId: q.id,
+          version: Math.max(1, Math.round(q.version || 1)),
+          publishedAt: q.updatedAt || new Date().toISOString(),
+          actor: 'session-snapshot',
+          note: 'Immutable exam session snapshot',
+          question: q,
+        } satisfies PerQuestionVersionDoc,
+        { merge: true }
+      );
+    }
+    if (session.result) {
+      batch.set(this.db.collection('exam_results').doc(session.result.resultId), {
+        ...session.result,
+        userId: session.userId,
+        twkScore: session.result.categories.TWK.score,
+        tiuScore: session.result.categories.TIU.score,
+        tkpScore: session.result.categories.TKP.score,
+        passedAll: session.result.overallPassed,
+        unansweredCount: session.result.unansweredTotal,
+        createdAt: Timestamp.fromDate(new Date(session.result.completedAt)),
+      });
+    }
+    await batch.commit();
   }
 
   async getExamSession(sessionId: string): Promise<StoredExamSession | null> {
-    const snap = await this.db.collection('server_exam_sessions').doc(sessionId).get();
-    return snap.exists ? (snap.data() as StoredExamSession) : null;
+    const snap = await this.db.collection('exam_sessions').doc(sessionId).get();
+    if (!snap.exists) return null;
+    const meta = snap.data() as StoredExamSessionMeta;
+    const refs = [...(meta.questionRefs || [])].sort((a, b) => a.orderIndex - b.orderIndex);
+
+    const versionSnaps = await Promise.all(
+      refs.map((ref) => this.db.collection('question_versions').doc(ref.versionId).get())
+    );
+    const questions: Question[] = [];
+    const publicQuestions: PublicExamQuestion[] = [];
+    refs.forEach((ref, idx) => {
+      const vDoc = versionSnaps[idx]?.data() as PerQuestionVersionDoc | undefined;
+      if (!vDoc?.question) return;
+      const mapped = applyOptionOrder(vDoc.question, ref.optionOrder);
+      questions.push(mapped.internalQuestion);
+      publicQuestions.push(mapped.publicQuestion);
+    });
+
+    const ansSnap = await this.db
+      .collection('exam_sessions')
+      .doc(sessionId)
+      .collection('answers')
+      .get();
+    const answers: Record<string, ExamAnswerRecord> = {};
+    for (const d of ansSnap.docs) {
+      const raw = d.data() as ExamAnswerRecord;
+      answers[d.id] = {
+        questionId: raw.questionId,
+        selectedKey: raw.selectedKey,
+        uncertain: raw.uncertain,
+        timeSpentSeconds: raw.timeSpentSeconds,
+        savedAt: raw.savedAt,
+      };
+    }
+
+    const result = meta.resultId ? await this.getExamResult(meta.resultId) : null;
+
+    return {
+      sessionId: meta.sessionId,
+      sessionAccessToken: meta.sessionAccessToken,
+      packageId: meta.packageId,
+      packageTitle: meta.packageTitle,
+      userId: meta.userId,
+      startedAtMs: meta.startedAtMs,
+      endsAtMs: meta.endsAtMs,
+      durationSeconds: meta.durationSeconds,
+      configSnapshot: meta.configSnapshot,
+      questionBankVersion: meta.questionBankVersion,
+      questions,
+      publicQuestions,
+      answers,
+      currentIndex: meta.currentIndex,
+      submitted: meta.submitted,
+      submittedAtMs: meta.submittedAtMs,
+      result: result || undefined,
+    };
   }
 
-  async saveExamResult(result: ExamResultSummary): Promise<void> {
-    await this.db.collection('server_exam_results').doc(result.resultId).set(result);
+  async saveExamAnswer(
+    sessionId: string,
+    answer: ExamAnswerRecord,
+    options?: { clientSeq?: number; savedAtMs?: number; currentIndex?: number }
+  ): Promise<SaveAnswerResult> {
+    const sessionRef = this.db.collection('exam_sessions').doc(sessionId);
+    const answerRef = sessionRef.collection('answers').doc(answer.questionId);
+    const incomingTimeMs = options?.savedAtMs ?? (Date.parse(answer.savedAt) || Date.now());
+
+    return this.db.runTransaction(async (tx) => {
+      const sSnap = await tx.get(sessionRef);
+      if (!sSnap.exists) return { saved: false, reason: 'NOT_FOUND' as const };
+      const sMeta = sSnap.data() as StoredExamSessionMeta;
+      if (sMeta.submitted) return { saved: false, reason: 'SUBMITTED' as const };
+      if (Date.now() > sMeta.endsAtMs + 2000) return { saved: false, reason: 'EXPIRED' as const };
+
+      const aSnap = await tx.get(answerRef);
+      const prev = aSnap.exists
+        ? (aSnap.data() as ExamAnswerRecord & { clientSeq?: number; savedAtMs?: number })
+        : null;
+
+      if (
+        typeof options?.clientSeq === 'number' &&
+        typeof prev?.clientSeq === 'number' &&
+        options.clientSeq < prev.clientSeq
+      ) {
+        return { saved: false, reason: 'STALE_WRITE' as const, clientSeq: prev.clientSeq };
+      }
+      if (
+        typeof options?.clientSeq !== 'number' &&
+        typeof prev?.savedAtMs === 'number' &&
+        incomingTimeMs < prev.savedAtMs
+      ) {
+        return { saved: false, reason: 'STALE_WRITE' as const };
+      }
+
+      const nextSeq = typeof options?.clientSeq === 'number' ? options.clientSeq : (prev?.clientSeq ?? 0) + 1;
+      tx.set(answerRef, {
+        ...answer,
+        clientSeq: nextSeq,
+        savedAtMs: incomingTimeMs,
+      });
+      if (typeof options?.currentIndex === 'number') {
+        tx.update(sessionRef, {
+          currentIndex: Math.min(Math.max(0, sMeta.questionRefs.length - 1), Math.max(0, options.currentIndex)),
+        });
+      }
+      return { saved: true, clientSeq: nextSeq };
+    });
+  }
+
+  async saveExamResult(result: ExamResultSummary, userId?: string): Promise<void> {
+    await this.db.collection('exam_results').doc(result.resultId).set({
+      ...result,
+      ...(userId ? { userId } : {}),
+      twkScore: result.categories.TWK.score,
+      tiuScore: result.categories.TIU.score,
+      tkpScore: result.categories.TKP.score,
+      passedAll: result.overallPassed,
+      unansweredCount: result.unansweredTotal,
+      createdAt: Timestamp.fromDate(new Date(result.completedAt)),
+    });
+  }
+
+  async getExamResult(resultId: string): Promise<ExamResultSummary | null> {
+    const snap = await this.db.collection('exam_results').doc(resultId).get();
+    return snap.exists ? (snap.data() as ExamResultSummary) : null;
   }
 
   async savePublishedBank(questions: Question[], version: string, actor: string): Promise<void> {
+    const CHUNK = 100; // 4 docs/question = max 400 writes per batch (<500 Firestore limit)
+    for (let i = 0; i < questions.length; i += CHUNK) {
+      const slice = questions.slice(i, i + CHUNK);
+      const batch = this.db.batch();
+      for (const q of slice) {
+        const split = splitQuestionForStorage(q, actor, `Batch publish ${version}`);
+        batch.set(this.db.collection('questions').doc(q.id), split.metadata);
+        batch.set(this.db.collection('question_public_content').doc(q.id), split.publicContent);
+        batch.set(this.db.collection('question_answer_keys').doc(q.id), split.answerKey);
+        batch.set(this.db.collection('question_versions').doc(split.versionDoc.versionId), split.versionDoc);
+      }
+      await batch.commit();
+    }
+
+    const nowIso = new Date().toISOString();
+    const counts = computeCatalogCounts(questions);
+    const metaRef = this.db.collection('system_settings').doc('catalog_meta');
     await this.db.runTransaction(async (tx) => {
-      const bankRef = this.db.collection('server_state').doc('published_bank');
-      tx.set(bankRef, { questions, version, updatedAt: new Date().toISOString(), updatedBy: actor });
-      const verRef = this.db.collection('question_bank_versions').doc(version.replace(/[^a-zA-Z0-9_-]/g, '_'));
-      tx.set(verRef, {
+      const prev = await tx.get(metaRef);
+      const prevSeq = prev.exists ? Number((prev.data() as CatalogMetaDoc).catalogSeq || 0) : 0;
+      const nextMeta: CatalogMetaDoc = {
+        catalogVersion: version,
+        catalogSeq: prevSeq + 1,
+        readMode: 'per-question',
+        ...counts,
+        updatedAt: nowIso,
+        updatedBy: actor,
+      };
+      tx.set(metaRef, nextMeta);
+      tx.set(this.db.collection('question_bank_versions').doc(version.replace(/[^a-zA-Z0-9_-]/g, '_')), {
         version,
-        publishedAt: new Date().toISOString(),
-        questionCount: questions.length,
+        publishedAt: nowIso,
+        questionCount: counts.totalQuestions,
         actor,
-        questions,
       });
     });
   }
 
+  async saveQuestionItem(
+    question: Question,
+    actor: string,
+    note: string = 'Pembaruan per-soal'
+  ): Promise<{ versionId: string; catalogVersion: string }> {
+    const metaDocRef = this.db.collection('questions').doc(question.id);
+    const catalogRef = this.db.collection('system_settings').doc('catalog_meta');
+
+    return this.db.runTransaction(async (tx) => {
+      const [prevQSnap, prevCatalogSnap] = await Promise.all([
+        tx.get(metaDocRef),
+        tx.get(catalogRef),
+      ]);
+      const prevMeta = prevQSnap.exists ? (prevQSnap.data() as QuestionMetadataDoc) : null;
+      const prevCatalog = prevCatalogSnap.exists ? (prevCatalogSnap.data() as CatalogMetaDoc) : null;
+
+      const nextVersion = prevMeta ? prevMeta.version + 1 : Math.max(1, question.version || 1);
+      const updatedAt = new Date().toISOString();
+      const versionedQuestion: Question = {
+        ...question,
+        version: nextVersion,
+        updatedAt,
+      };
+      const split = splitQuestionForStorage(versionedQuestion, actor, note);
+
+      tx.set(metaDocRef, split.metadata);
+      tx.set(this.db.collection('question_public_content').doc(question.id), split.publicContent);
+      tx.set(this.db.collection('question_answer_keys').doc(question.id), split.answerKey);
+      tx.set(this.db.collection('question_versions').doc(split.versionDoc.versionId), split.versionDoc);
+
+      const nextSeq = (prevCatalog?.catalogSeq || 0) + 1;
+      const catalogVersion = `${updatedAt}#${nextSeq}`;
+      const byCategory: Record<ExamCategory, number> = {
+        TWK: prevCatalog?.byCategory.TWK || 0,
+        TIU: prevCatalog?.byCategory.TIU || 0,
+        TKP: prevCatalog?.byCategory.TKP || 0,
+      };
+      if (prevMeta) {
+        byCategory[prevMeta.category] = Math.max(0, byCategory[prevMeta.category] - 1);
+      }
+      byCategory[split.metadata.category] = (byCategory[split.metadata.category] || 0) + 1;
+
+      const totalQuestions = prevMeta ? prevCatalog?.totalQuestions || 1 : (prevCatalog?.totalQuestions || 0) + 1;
+      const isPub = (s: string) => s === 'Published' || s === 'Dipublikasikan';
+      const prevWasPub = prevMeta ? isPub(prevMeta.verificationStatus) || isPub(prevMeta.status) : false;
+      const nextIsPub = isPub(split.metadata.verificationStatus) || isPub(split.metadata.status);
+      const publishedQuestions =
+        (prevCatalog?.publishedQuestions || 0) + (nextIsPub ? 1 : 0) - (prevWasPub ? 1 : 0);
+
+      tx.set(catalogRef, {
+        catalogVersion,
+        catalogSeq: nextSeq,
+        readMode: prevCatalog?.readMode || 'per-question',
+        totalQuestions,
+        publishedQuestions: Math.max(0, publishedQuestions),
+        byCategory,
+        updatedAt,
+        updatedBy: actor,
+      } satisfies CatalogMetaDoc);
+
+      return { versionId: split.versionDoc.versionId, catalogVersion };
+    });
+  }
+
+  async getCatalogMeta(): Promise<CatalogMetaDoc | null> {
+    const snap = await this.db.collection('system_settings').doc('catalog_meta').get();
+    return snap.exists ? (snap.data() as CatalogMetaDoc) : null;
+  }
+
   async getPublishedBank(): Promise<{ questions: Question[]; version: string } | null> {
-    const snap = await this.db.collection('server_state').doc('published_bank').get();
-    if (!snap.exists) return null;
-    const d = snap.data() as { questions?: Question[]; version?: string };
-    return Array.isArray(d.questions) && d.version ? { questions: d.questions, version: d.version } : null;
+    const catalog = await this.getCatalogMeta();
+    if (!catalog) {
+      // Backward-compatible read from legacy single doc during pre-migration window only
+      const legacy = await this.db.collection('server_state').doc('published_bank').get();
+      if (!legacy.exists) return null;
+      const d = legacy.data() as { questions?: Question[]; version?: string };
+      return Array.isArray(d.questions) && d.version ? { questions: d.questions, version: d.version } : null;
+    }
+    const questions: Question[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 60; i += 1) {
+      const page = await this.listQuestionsPage({ limit: 100, cursor });
+      questions.push(...page.items);
+      if (!page.hasMore || !page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return questions.length > 0 ? { questions, version: catalog.catalogVersion } : null;
+  }
+
+  async getQuestionById(questionId: string): Promise<Question | null> {
+    const [mSnap, pSnap, kSnap] = await Promise.all([
+      this.db.collection('questions').doc(questionId).get(),
+      this.db.collection('question_public_content').doc(questionId).get(),
+      this.db.collection('question_answer_keys').doc(questionId).get(),
+    ]);
+    if (!mSnap.exists || !pSnap.exists || !kSnap.exists) return null;
+    return reassembleQuestionFromSplit(
+      mSnap.data() as QuestionMetadataDoc,
+      pSnap.data() as QuestionPublicContentDoc,
+      kSnap.data() as QuestionAnswerKeyDoc
+    );
+  }
+
+  async getPublicQuestionById(questionId: string): Promise<PublicExamQuestion | null> {
+    const snap = await this.db.collection('question_public_content').doc(questionId).get();
+    return snap.exists ? (snap.data() as QuestionPublicContentDoc).publicQuestion : null;
+  }
+
+  async getQuestionVersion(versionId: string): Promise<PerQuestionVersionDoc | null> {
+    const snap = await this.db.collection('question_versions').doc(versionId).get();
+    return snap.exists ? (snap.data() as PerQuestionVersionDoc) : null;
+  }
+
+  async listPublicQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<PublicExamQuestion>> {
+    const pageLimit = Math.min(100, Math.max(1, params.limit || 20));
+    const afterId = decodeCursor(params.cursor);
+    let q = this.db.collection('questions').orderBy(FieldPath.documentId());
+    if (params.category) q = q.where('category', '==', params.category);
+    if (params.pool) q = q.where('poolType', '==', params.pool);
+    if (afterId) q = q.startAfter(afterId);
+    const snap = await q.limit(pageLimit + 1).get();
+    const hasMore = snap.docs.length > pageLimit;
+    const pageDocs = hasMore ? snap.docs.slice(0, pageLimit) : snap.docs;
+
+    const pubSnaps = await Promise.all(
+      pageDocs.map((d) => this.db.collection('question_public_content').doc(d.id).get())
+    );
+    const items = pubSnaps
+      .filter((s) => s.exists)
+      .map((s) => (s.data() as QuestionPublicContentDoc).publicQuestion);
+    const catalog = await this.getCatalogMeta();
+    return {
+      items,
+      hasMore,
+      nextCursor: hasMore && pageDocs.length > 0 ? encodeCursor(pageDocs[pageDocs.length - 1].id) : null,
+      catalogVersion: catalog?.catalogVersion || '',
+    };
+  }
+
+  async listQuestionsPage(params: {
+    category?: ExamCategory;
+    pool?: QuestionPoolType;
+    limit?: number;
+    cursor?: string;
+  }): Promise<QuestionPageResult<Question>> {
+    const pageLimit = Math.min(100, Math.max(1, params.limit || 20));
+    const afterId = decodeCursor(params.cursor);
+    let q = this.db.collection('questions').orderBy(FieldPath.documentId());
+    if (params.category) q = q.where('category', '==', params.category);
+    if (params.pool) q = q.where('poolType', '==', params.pool);
+    if (afterId) q = q.startAfter(afterId);
+    const snap = await q.limit(pageLimit + 1).get();
+    const hasMore = snap.docs.length > pageLimit;
+    const pageDocs = hasMore ? snap.docs.slice(0, pageLimit) : snap.docs;
+
+    const pairs = await Promise.all(
+      pageDocs.map(async (d) => {
+        const [pSnap, kSnap] = await Promise.all([
+          this.db.collection('question_public_content').doc(d.id).get(),
+          this.db.collection('question_answer_keys').doc(d.id).get(),
+        ]);
+        if (!pSnap.exists || !kSnap.exists) return null;
+        return reassembleQuestionFromSplit(
+          d.data() as QuestionMetadataDoc,
+          pSnap.data() as QuestionPublicContentDoc,
+          kSnap.data() as QuestionAnswerKeyDoc
+        );
+      })
+    );
+    const catalog = await this.getCatalogMeta();
+    return {
+      items: pairs.filter((x): x is Question => Boolean(x)),
+      hasMore,
+      nextCursor: hasMore && pageDocs.length > 0 ? encodeCursor(pageDocs[pageDocs.length - 1].id) : null,
+      catalogVersion: catalog?.catalogVersion || '',
+    };
   }
 
   async listBankVersions(): Promise<StoredQuestionBankVersion[]> {
@@ -538,41 +1545,53 @@ export class FirestorePersistentStore implements PersistentStore {
       .orderBy('publishedAt', 'desc')
       .limit(20)
       .get();
-    return snap.docs.map((d) => d.data() as StoredQuestionBankVersion);
+    return snap.docs.map((d) => {
+      const data = d.data() as StoredQuestionBankVersion;
+      return {
+        version: data.version,
+        publishedAt: data.publishedAt,
+        questionCount: data.questionCount,
+        actor: data.actor,
+      };
+    });
   }
 
   async saveScoringConfig(config: ExamScoringConfig): Promise<void> {
-    await this.db.collection('server_state').doc('scoring_config').set(config);
+    await this.db.collection('system_settings').doc('scoring_config').set(config);
   }
 
   async getScoringConfig(): Promise<ExamScoringConfig | null> {
-    const snap = await this.db.collection('server_state').doc('scoring_config').get();
-    return snap.exists ? (snap.data() as ExamScoringConfig) : null;
+    const snap = await this.db.collection('system_settings').doc('scoring_config').get();
+    if (snap.exists) return snap.data() as ExamScoringConfig;
+    const legacy = await this.db.collection('server_state').doc('scoring_config').get();
+    return legacy.exists ? (legacy.data() as ExamScoringConfig) : null;
   }
 
   async getAiCache(key: string): Promise<StoredAiCacheEntry | null> {
-    const snap = await this.db.collection('ai_response_cache').doc(key).get();
+    const snap = await this.db.collection('ai_cache').doc(key).get();
     if (!snap.exists) return null;
     const entry = snap.data() as StoredAiCacheEntry;
     if (entry.expiresAtMs <= Date.now()) {
-      await this.db.collection('ai_response_cache').doc(key).delete().catch(() => {});
+      await this.db.collection('ai_cache').doc(key).delete().catch(() => {});
       return null;
     }
     return entry;
   }
 
   async setAiCache(entry: StoredAiCacheEntry): Promise<void> {
-    await this.db.collection('ai_response_cache').doc(entry.key).set(entry);
+    await this.db.collection('ai_cache').doc(entry.key).set(entry);
   }
 
   async getAiCacheCount(): Promise<number> {
-    const agg = await this.db.collection('ai_response_cache').count().get();
+    const agg = await this.db.collection('ai_cache').count().get();
     return agg.data().count;
   }
 
   async getAiUsage(dateKey: string): Promise<StoredAiUsageState> {
-    const snap = await this.db.collection('ai_usage_daily').doc(dateKey).get();
-    return snap.exists ? (snap.data() as StoredAiUsageState) : emptyAiUsage(dateKey);
+    const snap = await this.db.collection('ai_usage').doc(dateKey).get();
+    if (!snap.exists) return emptyAiUsage(dateKey);
+    const data = snap.data() as Omit<StoredAiUsageState, 'userCounts'>;
+    return { ...data, userCounts: {} };
   }
 
   async recordAiUsage(params: {
@@ -588,17 +1607,19 @@ export class FirestorePersistentStore implements PersistentStore {
     globalBudgetUsd?: number;
     userDailyCap?: number;
   }): Promise<{ allowed: boolean; reason?: 'GLOBAL_BUDGET' | 'USER_QUOTA'; state: StoredAiUsageState }> {
-    const ref = this.db.collection('ai_usage_daily').doc(params.dateKey);
+    const dayRef = this.db.collection('ai_usage').doc(params.dateKey);
+    const userRef = dayRef.collection('users').doc(hashUserKey(params.userKey));
     return this.db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      const state: StoredAiUsageState = snap.exists
-        ? (snap.data() as StoredAiUsageState)
+      const [daySnap, userSnap] = await Promise.all([tx.get(dayRef), tx.get(userRef)]);
+      const state: StoredAiUsageState = daySnap.exists
+        ? { ...(daySnap.data() as Omit<StoredAiUsageState, 'userCounts'>), userCounts: {} }
         : emptyAiUsage(params.dateKey);
-      const currentUserCount = state.userCounts[params.userKey] || 0;
+      const currentUserCount = userSnap.exists ? Number(userSnap.data()?.count || 0) : 0;
+      const totalCommittedAndReserved = state.estimatedCostUsd + (state.reservedCostUsd || 0);
 
       if (
         typeof params.globalBudgetUsd === 'number' &&
-        state.estimatedCostUsd >= params.globalBudgetUsd &&
+        totalCommittedAndReserved >= params.globalBudgetUsd &&
         ((params.userCountDelta || 0) > 0 || (params.callsDelta || 0) > 0)
       ) {
         return { allowed: false, reason: 'GLOBAL_BUDGET' as const, state };
@@ -611,29 +1632,204 @@ export class FirestorePersistentStore implements PersistentStore {
         return { allowed: false, reason: 'USER_QUOTA' as const, state };
       }
 
-      state.totalCalls += params.callsDelta || 0;
-      state.cacheHits += params.cacheHitsDelta || 0;
-      state.dedupHits += params.dedupHitsDelta || 0;
-      state.estimatedInputTokens += params.inputTokensDelta || 0;
-      state.estimatedOutputTokens += params.outputTokensDelta || 0;
-      state.estimatedCostUsd = Number(
-        (state.estimatedCostUsd + (params.costUsdDelta || 0)).toFixed(6)
-      );
+      const nextDay = {
+        dateKey: params.dateKey,
+        totalCalls: state.totalCalls + (params.callsDelta || 0),
+        cacheHits: state.cacheHits + (params.cacheHitsDelta || 0),
+        dedupHits: state.dedupHits + (params.dedupHitsDelta || 0),
+        estimatedInputTokens: state.estimatedInputTokens + (params.inputTokensDelta || 0),
+        estimatedOutputTokens: state.estimatedOutputTokens + (params.outputTokensDelta || 0),
+        estimatedCostUsd: Number((state.estimatedCostUsd + (params.costUsdDelta || 0)).toFixed(6)),
+        reservedCostUsd: state.reservedCostUsd || 0,
+      };
+      tx.set(dayRef, nextDay);
       if (params.userCountDelta) {
-        state.userCounts[params.userKey] = currentUserCount + params.userCountDelta;
+        tx.set(userRef, {
+          userKeyHash: hashUserKey(params.userKey),
+          count: currentUserCount + params.userCountDelta,
+          updatedAt: new Date().toISOString(),
+        });
       }
-      tx.set(ref, state);
-      return { allowed: true, state };
+      return {
+        allowed: true,
+        state: { ...nextDay, userCounts: { [params.userKey]: currentUserCount + (params.userCountDelta || 0) } },
+      };
     });
   }
 
+  async reserveAiBudget(params: {
+    dateKey: string;
+    userKey: string;
+    estimatedCostUsd: number;
+    globalBudgetUsd: number;
+    userDailyCap: number;
+    ttlMs?: number;
+  }): Promise<{ allowed: boolean; reason?: 'GLOBAL_BUDGET' | 'USER_QUOTA'; reservationId?: string }> {
+    const dayRef = this.db.collection('ai_usage').doc(params.dateKey);
+    const userHash = hashUserKey(params.userKey);
+    const userRef = dayRef.collection('users').doc(userHash);
+    const reservationId = `air-${crypto.randomBytes(6).toString('hex')}`;
+    const resRef = this.db.collection('ai_budget_reservations').doc(reservationId);
+
+    return this.db.runTransaction(async (tx) => {
+      const [daySnap, userSnap] = await Promise.all([tx.get(dayRef), tx.get(userRef)]);
+      const state = daySnap.exists
+        ? (daySnap.data() as Omit<StoredAiUsageState, 'userCounts'>)
+        : emptyAiUsage(params.dateKey);
+      const currentUserCount = userSnap.exists ? Number(userSnap.data()?.count || 0) : 0;
+      if (currentUserCount + 1 > params.userDailyCap) {
+        return { allowed: false, reason: 'USER_QUOTA' as const };
+      }
+      const projected = state.estimatedCostUsd + (state.reservedCostUsd || 0) + params.estimatedCostUsd;
+      if (projected > params.globalBudgetUsd) {
+        return { allowed: false, reason: 'GLOBAL_BUDGET' as const };
+      }
+      const now = Date.now();
+      const reservedCost = Number(params.estimatedCostUsd.toFixed(6));
+      tx.set(resRef, {
+        reservationId,
+        dateKey: params.dateKey,
+        userKeyHash: userHash,
+        reservedCostUsd: reservedCost,
+        status: 'reserved',
+        createdAtMs: now,
+        expiresAtMs: now + (params.ttlMs ?? 60_000),
+      } satisfies StoredAiBudgetReservation);
+      tx.set(dayRef, {
+        dateKey: params.dateKey,
+        totalCalls: state.totalCalls,
+        cacheHits: state.cacheHits,
+        dedupHits: state.dedupHits,
+        estimatedInputTokens: state.estimatedInputTokens,
+        estimatedOutputTokens: state.estimatedOutputTokens,
+        estimatedCostUsd: state.estimatedCostUsd,
+        reservedCostUsd: Number(((state.reservedCostUsd || 0) + reservedCost).toFixed(6)),
+      });
+      tx.set(userRef, {
+        userKeyHash: userHash,
+        count: currentUserCount + 1,
+        updatedAt: new Date().toISOString(),
+      });
+      return { allowed: true, reservationId };
+    });
+  }
+
+  async settleAiBudgetReservation(params: {
+    reservationId: string;
+    committed: boolean;
+    actualCostUsd?: number;
+    inputTokensDelta?: number;
+    outputTokensDelta?: number;
+  }): Promise<void> {
+    const resRef = this.db.collection('ai_budget_reservations').doc(params.reservationId);
+    await this.db.runTransaction(async (tx) => {
+      const rSnap = await tx.get(resRef);
+      if (!rSnap.exists) return;
+      const r = rSnap.data() as StoredAiBudgetReservation;
+      if (r.status !== 'reserved') return;
+      const dayRef = this.db.collection('ai_usage').doc(r.dateKey);
+      const daySnap = await tx.get(dayRef);
+      const state = daySnap.exists
+        ? (daySnap.data() as Omit<StoredAiUsageState, 'userCounts'>)
+        : emptyAiUsage(r.dateKey);
+      const nextReserved = Math.max(0, Number(((state.reservedCostUsd || 0) - r.reservedCostUsd).toFixed(6)));
+      if (params.committed) {
+        const actual = Number((params.actualCostUsd ?? r.reservedCostUsd).toFixed(6));
+        tx.update(resRef, { status: 'committed', actualCostUsd: actual });
+        tx.set(dayRef, {
+          dateKey: r.dateKey,
+          totalCalls: state.totalCalls + 1,
+          cacheHits: state.cacheHits,
+          dedupHits: state.dedupHits,
+          estimatedInputTokens: state.estimatedInputTokens + (params.inputTokensDelta || 0),
+          estimatedOutputTokens: state.estimatedOutputTokens + (params.outputTokensDelta || 0),
+          estimatedCostUsd: Number((state.estimatedCostUsd + actual).toFixed(6)),
+          reservedCostUsd: nextReserved,
+        });
+      } else {
+        tx.update(resRef, { status: 'released' });
+        tx.update(dayRef, { reservedCostUsd: nextReserved });
+      }
+    });
+  }
+
+  async createQuestionReport(report: StoredQuestionReport): Promise<StoredQuestionReport> {
+    await this.db.collection('question_reports').doc(report.id).set(report);
+    return report;
+  }
+
+  async listQuestionReports(params?: {
+    status?: StoredQuestionReport['status'];
+    userId?: string;
+    limit?: number;
+  }): Promise<StoredQuestionReport[]> {
+    let q: FirebaseFirestore.Query = this.db.collection('question_reports');
+    if (params?.status) q = q.where('status', '==', params.status);
+    if (params?.userId) q = q.where('userId', '==', params.userId);
+    const snap = await q.orderBy('createdAt', 'desc').limit(params?.limit ?? 100).get();
+    return snap.docs.map((d) => d.data() as StoredQuestionReport);
+  }
+
+  async updateQuestionReport(
+    reportId: string,
+    patch: Partial<
+      Pick<
+        StoredQuestionReport,
+        'status' | 'editorNote' | 'revisionVersionId' | 'resolvedAt' | 'resolvedBy' | 'studentNotified'
+      >
+    >
+  ): Promise<StoredQuestionReport | null> {
+    const ref = this.db.collection('question_reports').doc(reportId);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const updated: StoredQuestionReport = {
+        ...(snap.data() as StoredQuestionReport),
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      tx.set(ref, updated);
+      return updated;
+    });
+  }
+
+  async createNotification(notification: StoredNotification): Promise<StoredNotification> {
+    await this.db.collection('notifications').doc(notification.id).set(notification);
+    return notification;
+  }
+
+  async listUserNotifications(userId: string, limit: number = 30): Promise<StoredNotification[]> {
+    const snap = await this.db
+      .collection('notifications')
+      .where('userId', '==', userId)
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    return snap.docs.map((d) => d.data() as StoredNotification);
+  }
+
+  async appendAuditLog(log: StoredAuditLog): Promise<void> {
+    await this.db.collection('audit_logs').doc(log.id).set(log);
+  }
+
+  async listAuditLogs(limit: number = 50): Promise<StoredAuditLog[]> {
+    const snap = await this.db
+      .collection('audit_logs')
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    return snap.docs.map((d) => d.data() as StoredAuditLog);
+  }
+
   async savePipelineSchedule(schedule: UpdateScheduleConfig): Promise<void> {
-    await this.db.collection('update_schedules').doc('primary').set(schedule);
+    await this.db.collection('scheduled_jobs').doc('primary').set(schedule);
   }
 
   async getPipelineSchedule(): Promise<UpdateScheduleConfig | null> {
-    const snap = await this.db.collection('update_schedules').doc('primary').get();
-    return snap.exists ? (snap.data() as UpdateScheduleConfig) : null;
+    const snap = await this.db.collection('scheduled_jobs').doc('primary').get();
+    if (snap.exists) return snap.data() as UpdateScheduleConfig;
+    const legacy = await this.db.collection('update_schedules').doc('primary').get();
+    return legacy.exists ? (legacy.data() as UpdateScheduleConfig) : null;
   }
 
   async appendPipelineLog(log: ContentPipelineLog): Promise<void> {
@@ -650,20 +1846,23 @@ export class FirestorePersistentStore implements PersistentStore {
   }
 
   async saveSourceSnapshots(snapshots: SourceSnapshotRecord[]): Promise<void> {
-    await this.db.collection('server_state').doc('source_snapshots').set({
-      snapshots,
-      updatedAt: new Date().toISOString(),
-    });
+    const batch = this.db.batch();
+    for (const s of snapshots) {
+      batch.set(this.db.collection('official_sources').doc(s.sourceId), s);
+    }
+    await batch.commit();
   }
 
   async getSourceSnapshots(): Promise<SourceSnapshotRecord[]> {
-    const snap = await this.db.collection('server_state').doc('source_snapshots').get();
-    const data = snap.data() as { snapshots?: SourceSnapshotRecord[] } | undefined;
+    const snap = await this.db.collection('official_sources').limit(50).get();
+    if (!snap.empty) return snap.docs.map((d) => d.data() as SourceSnapshotRecord);
+    const legacy = await this.db.collection('server_state').doc('source_snapshots').get();
+    const data = legacy.data() as { snapshots?: SourceSnapshotRecord[] } | undefined;
     return Array.isArray(data?.snapshots) ? data!.snapshots! : [];
   }
 
   async saveJobRun(run: StoredJobRunRecord): Promise<void> {
-    await this.db.collection('scheduler_job_runs').doc(run.jobRunId).set(run);
+    await this.db.collection('job_runs').doc(run.jobRunId).set(run);
   }
 
   async findJobRunByIdempotencyKey(
@@ -671,7 +1870,7 @@ export class FirestorePersistentStore implements PersistentStore {
     idempotencyKey: string
   ): Promise<StoredJobRunRecord | null> {
     const snap = await this.db
-      .collection('scheduler_job_runs')
+      .collection('job_runs')
       .where('jobName', '==', jobName)
       .where('idempotencyKey', '==', idempotencyKey)
       .limit(5)
@@ -684,7 +1883,7 @@ export class FirestorePersistentStore implements PersistentStore {
 
   async listJobRuns(limit: number = 25): Promise<StoredJobRunRecord[]> {
     const snap = await this.db
-      .collection('scheduler_job_runs')
+      .collection('job_runs')
       .orderBy('startedAt', 'desc')
       .limit(limit)
       .get();
@@ -698,16 +1897,9 @@ export class FirestorePersistentStore implements PersistentStore {
       const now = Date.now();
       if (snap.exists) {
         const existing = snap.data() as StoredDistributedLock;
-        if (existing.expiresAtMs > now) {
-          return false;
-        }
+        if (existing.expiresAtMs > now) return false;
       }
-      tx.set(ref, {
-        jobName,
-        owner,
-        lockedAtMs: now,
-        expiresAtMs: now + ttlMs,
-      });
+      tx.set(ref, { jobName, owner, lockedAtMs: now, expiresAtMs: now + ttlMs });
       return true;
     });
   }
@@ -769,8 +1961,7 @@ export async function createPersistentStore(): Promise<PersistentStore> {
         cfg.databaseId && cfg.databaseId !== '(default)'
           ? getFirestore(app, cfg.databaseId)
           : getFirestore(app);
-      // Lightweight connectivity/IAM verification ping
-      await db.collection('server_state').doc('health_ping').get();
+      await db.collection('system_settings').doc('catalog_meta').get();
       return new FirestorePersistentStore(db, cfg.projectId, cfg.databaseId);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -802,31 +1993,28 @@ export async function createPersistentStore(): Promise<PersistentStore> {
   });
 }
 
-/**
- * Bounded retry helper for scheduled pipeline jobs.
- */
+export function createJobRunId(jobName: string): string {
+  return `jr-${jobName}-${Date.now()}-${crypto.randomInt(100, 999)}`;
+}
+
 export async function executeWithRetry<T>(
   fn: (attempt: number) => Promise<T>,
   maxRetries: number = 2,
-  delayMs: number = 250
+  delayMs: number = 150
 ): Promise<{ result: T; attempts: number }> {
-  let attempt = 0;
   let lastError: unknown;
-  while (attempt <= maxRetries) {
-    attempt += 1;
+  for (let attempt = 1; attempt <= Math.max(1, maxRetries + 1); attempt += 1) {
     try {
       const result = await fn(attempt);
       return { result, attempts: attempt };
     } catch (err) {
       lastError = err;
       if (attempt <= maxRetries) {
-        await new Promise((r) => setTimeout(r, delayMs * attempt));
+        await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
       }
     }
   }
   throw lastError;
 }
 
-export function createJobRunId(jobName: string): string {
-  return `job-${jobName}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-}
+export { classifyQuestionPool };

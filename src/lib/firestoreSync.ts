@@ -252,33 +252,8 @@ export async function syncLearningProgressSummary(
   }
 }
 
-export async function syncExamResultRecord(uid: string, res: ExamResultSummary): Promise<void> {
-  try {
-    const docId = makeSafeDocId(res.resultId || res.sessionId);
-    await setDoc(
-      doc(db, 'exam_results', docId),
-      {
-        userId: uid,
-        packageId: makeSafeDocId(res.packageId || 'pkg-custom'),
-        packageTitle: (res.packageTitle || 'Simulasi CAT').slice(0, 160),
-        configYear: Math.max(2020, Math.min(2040, Math.round(res.configYear || 2024))),
-        twkScore: Math.max(0, Math.min(500, Math.round(res.categories.TWK.score))),
-        tiuScore: Math.max(0, Math.min(500, Math.round(res.categories.TIU.score))),
-        tkpScore: Math.max(0, Math.min(500, Math.round(res.categories.TKP.score))),
-        totalScore: Math.max(0, Math.min(1500, Math.round(res.totalScore))),
-        maxScore: Math.max(1, Math.min(1500, Math.round(res.maxScore || 550))),
-        passedAll: Boolean(res.overallPassed),
-        durationSeconds: Math.max(0, Math.min(18000, Math.round(res.timeTakenSeconds || 0))),
-        totalQuestions: Math.max(1, Math.min(500, Math.round(res.totalQuestions || 1))),
-        unansweredCount: Math.max(0, Math.min(500, Math.round(res.unansweredTotal || 0))),
-        createdAt: serverTimestamp(),
-      },
-      { merge: false }
-    );
-  } catch {
-    // Duplicate or offline — local copy retained
-  }
-}
+// Direct client writes to exam_results are disabled in V6; exam results are created
+// exclusively server-side by Firebase Admin SDK inside POST /api/exam/submit.
 
 export function mergeAttemptsUnique(
   remote: PracticeAttempt[],

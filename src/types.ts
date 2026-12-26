@@ -627,11 +627,18 @@ export interface AuditLogEntry {
 
 export interface QuestionReportEntry {
   id: string;
+  userId?: string;
   questionId: string;
   userName: string;
   reason: string;
-  status: 'open' | 'reviewed' | 'resolved';
+  status: 'open' | 'reviewed' | 'resolved' | 'rejected';
+  editorNote?: string;
+  revisionVersionId?: string;
+  studentNotified?: boolean;
   createdAt: string;
+  updatedAt?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
 }
 
 export type AppView =

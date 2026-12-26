@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/lib/scoring.test.ts src/lib/questionValidator.test.ts src/lib/learningEngine.test.ts server/security.test.ts src/lib/entitlements.test.ts server/v42Regression.test.ts"
+    "test": "tsx --test src/lib/scoring.test.ts src/lib/questionValidator.test.ts src/lib/learningEngine.test.ts server/security.test.ts src/lib/entitlements.test.ts server/v42Regression.test.ts server/v6Production.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -25,6 +25,7 @@
     "lucide-react": "^0.546.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "react-is": "^19.0.1",
     "recharts": "^3.11.3",
     "vite": "^8.3.0",
     "zod": "^4.6.7"
@@ -34,7 +35,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",

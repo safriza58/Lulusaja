@@ -4,18 +4,22 @@
  * IMPORTANT:
  * - Never hardcode passwords or commit service account keys.
  * - Requires a Google Cloud project with IAM / billing enabled (not Starter Tier).
+ * - Never marks an unverified email as verified automatically.
+ * - Preserves unrelated existing custom claims on the target user.
+ * - Requires explicit EXPECTED_OWNER_UID match when provided.
  *
  * Usage:
  *   export GOOGLE_APPLICATION_CREDENTIALS="/path/to/service-account.json"
  *   export OWNER_EMAIL="safrizalalal1998@gmail.com"
- *   export OWNER_PASSWORD="SET_STRONG_PASSWORD_IN_ENV" # only needed if creating the user for the first time
+ *   export EXPECTED_OWNER_UID="<firebase-uid-verified-in-console>"
  *   npx tsx scripts/provisionOwner.ts
  */
 import { initializeApp, applicationDefault, getApps } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 
 const OWNER_EMAIL = (process.env.OWNER_EMAIL || 'safrizalalal1998@gmail.com').trim().toLowerCase();
-const OWNER_PASSWORD = process.env.OWNER_PASSWORD || '';
+const EXPECTED_OWNER_UID = (process.env.EXPECTED_OWNER_UID || '').trim();
+const DRY_RUN = process.argv.includes('--dry-run');
 
 async function main() {
   if (!OWNER_EMAIL) {
@@ -27,42 +31,41 @@ async function main() {
   }
   const auth = getAuth();
 
-  let user;
-  try {
-    user = await auth.getUserByEmail(OWNER_EMAIL);
-    console.log(`Pengguna ditemukan: ${user.uid} (${user.email})`);
-  } catch (err: unknown) {
-    const code = (err as { code?: string })?.code;
-    if (code === 'auth/user-not-found') {
-      if (!OWNER_PASSWORD || OWNER_PASSWORD.length < 10) {
-        throw new Error(
-          'Pengguna belum ada di Firebase Auth. Set OWNER_PASSWORD (>= 10 karakter) untuk membuat akun secara aman.'
-        );
-      }
-      user = await auth.createUser({
-        email: OWNER_EMAIL,
-        password: OWNER_PASSWORD,
-        emailVerified: true,
-        displayName: 'Pemilik LulusAja',
-      });
-      console.log(`Pengguna pemilik berhasil dibuat: ${user.uid}`);
-    } else {
-      throw err;
-    }
+  const user = await auth.getUserByEmail(OWNER_EMAIL);
+  console.log(`Pengguna ditemukan: uid=${user.uid}, email=${user.email}, emailVerified=${user.emailVerified}`);
+
+  if (EXPECTED_OWNER_UID && user.uid !== EXPECTED_OWNER_UID) {
+    throw new Error(
+      `UID tidak cocok dengan EXPECTED_OWNER_UID (expected=${EXPECTED_OWNER_UID}, actual=${user.uid}). Provisioning dibatalkan.`
+    );
   }
 
-  await auth.setCustomUserClaims(user.uid, {
+  if (!user.emailVerified) {
+    throw new Error(
+      'Email pengguna belum terverifikasi di Firebase Auth. Selesaikan verifikasi email melalui alur resmi sebelum menetapkan klaim SUPER_ADMIN / OWNER_LIFETIME.'
+    );
+  }
+
+  const existingClaims = user.customClaims || {};
+  const mergedClaims = {
+    ...existingClaims,
     role: 'SUPER_ADMIN',
     accountType: 'PLATFORM_OWNER',
     accessLevel: 'FULL_ACCESS',
     entitlement: 'OWNER_LIFETIME',
     admin: true,
-  });
+  };
 
+  if (DRY_RUN) {
+    console.log('[DRY-RUN] Klaim yang akan digabungkan (unrelated claims dipertahankan):', mergedClaims);
+    return;
+  }
+
+  await auth.setCustomUserClaims(user.uid, mergedClaims);
   console.log(
-    `Custom claims SUPER_ADMIN + OWNER_LIFETIME berhasil ditetapkan untuk ${user.email} (${user.uid}).`
+    `Custom claims SUPER_ADMIN + OWNER_LIFETIME berhasil digabungkan untuk ${user.email} (${user.uid}).`
   );
-  console.log('Catatan: Pengguna harus keluar dan masuk ulang agar ID token terbaru memuat custom claims.');
+  console.log('Catatan: Pengguna harus keluar dan masuk ulang (atau refresh token) agar ID token memuat klaim terbaru.');
 }
 
 main().catch((err) => {

@@ -26,11 +26,11 @@ import {
   resolveEntitlement,
   type PreviewPlanMode,
 } from './lib/entitlements';
+import { authorizedFetch } from './lib/apiClient';
 import {
   loadCrossDeviceLearningData,
   mergeAttemptsUnique,
   mergeResultsUnique,
-  syncExamResultRecord,
   syncLearningProgressSummary,
   syncPracticeAttempt,
 } from './lib/firestoreSync';
@@ -189,6 +189,27 @@ export default function App() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    if (view !== 'admin' || profile.isGuest || !auth.currentUser) return;
+    if (profile.role !== 'admin' && profile.role !== 'super_admin' && profile.role !== 'content_editor') {
+      return;
+    }
+    let active = true;
+    authorizedFetch('/api/admin/question-reports')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.reports)) {
+          setReports(data.reports as QuestionReportEntry[]);
+        }
+      })
+      .catch(() => {
+        // Retain current state on network failure
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, profile.isGuest, profile.role]);
 
   const entitlement = useMemo(
     () =>
@@ -434,6 +455,7 @@ export default function App() {
         entitlement: undefined,
         accountType: undefined,
         subscriptionTier: undefined,
+        subscriptionExpiresAt: null,
       }));
       const lowerEmail = (user.email || '').toLowerCase();
       const isPrimaryOwner =
@@ -470,14 +492,19 @@ export default function App() {
               claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
                 ? claims.subscriptionTier
                 : 'FREE',
+            subscriptionExpiresAt: claims.subscriptionExpiresAt ?? null,
             emailVerified: user.emailVerified,
           });
         } else {
+          const safePhotoUrl =
+            user.photoURL && user.photoURL.startsWith('https://')
+              ? user.photoURL.slice(0, 500)
+              : '';
           const newProfile = {
             uid: user.uid,
             displayName: (user.displayName || (isPrimaryOwner ? 'Pemilik LulusAja' : 'Peserta LulusAja')).slice(0, 80),
             email: (user.email || '').slice(0, 160),
-            photoURL: (user.photoURL || '').slice(0, 500),
+            photoURL: safePhotoUrl,
             role: 'student',
             province: '',
             city: '',
@@ -517,6 +544,7 @@ export default function App() {
               claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
                 ? claims.subscriptionTier
                 : 'FREE',
+            subscriptionExpiresAt: claims.subscriptionExpiresAt ?? null,
             emailVerified: user.emailVerified,
           });
         }
@@ -695,66 +723,26 @@ export default function App() {
       ...prev,
     ]);
 
-    // Sync to Firestore when signed in with verified account
-    if (!profile.isGuest && auth.currentUser?.emailVerified) {
-      try {
-        await syncExamResultRecord(auth.currentUser.uid, res);
-
-        if (
-          profile.leaderboardOptIn &&
-          !entitlement.excludeFromPublicLeaderboardByDefault &&
-          !res.excludeFromPublicLeaderboard
-        ) {
-          const lbDoc = {
-            userId: auth.currentUser.uid,
-            publicName: profile.displayName.slice(0, 60),
-            packageId: res.packageId,
-            province: profile.province.slice(0, 80),
-            city: profile.city.slice(0, 80),
-            twkScore: res.categories.TWK.score,
-            tiuScore: res.categories.TIU.score,
-            tkpScore: res.categories.TKP.score,
-            totalScore: res.totalScore,
-            durationSeconds: res.timeTakenSeconds,
-            isPublic: true,
-            createdAt: serverTimestamp(),
-          };
-          await setDoc(doc(db, 'leaderboards', res.resultId), lbDoc);
-          setLeaderboardEntries((prev) => [
-            {
-              id: res.resultId,
-              ...lbDoc,
-              createdAt: new Date().toISOString(),
-            },
-            ...prev,
-          ]);
-        }
-      } catch (err) {
-        try {
-          handleFirestoreError(err, OperationType.WRITE, 'exam_results');
-        } catch {
-          // Local copy remains saved
-        }
-      }
-    } else if (
+    // Exam results and public leaderboard entries are persisted authoritatively by the server
+    // during POST /api/exam/submit. Local state retains the result for immediate review/offline view.
+    if (
       profile.leaderboardOptIn &&
       !entitlement.excludeFromPublicLeaderboardByDefault &&
       !res.excludeFromPublicLeaderboard
     ) {
-      // Show current user's own real opt-in attempt locally
       setLeaderboardEntries((prev) => [
         {
           id: res.resultId,
           userId: profile.uid,
-          publicName: profile.displayName,
+          publicName: profile.displayName.length >= 2 ? profile.displayName.slice(0, 60) : 'Peserta',
           packageId: res.packageId,
-          province: profile.province,
-          city: profile.city,
-          twkScore: res.categories.TWK.score,
-          tiuScore: res.categories.TIU.score,
-          tkpScore: res.categories.TKP.score,
-          totalScore: res.totalScore,
-          durationSeconds: res.timeTakenSeconds,
+          province: profile.province.slice(0, 80),
+          city: profile.city.slice(0, 80),
+          twkScore: Math.round(res.categories.TWK.score),
+          tiuScore: Math.round(res.categories.TIU.score),
+          tkpScore: Math.round(res.categories.TKP.score),
+          totalScore: Math.round(res.totalScore),
+          durationSeconds: Math.round(res.timeTakenSeconds),
           isPublic: true,
           createdAt: res.completedAt,
         },
@@ -794,19 +782,39 @@ export default function App() {
     );
   }
 
-  function handleReportQuestion(questionId: string, reason: string) {
-    setReports((prev) => [
-      {
-        id: `rep-${Date.now()}`,
-        questionId,
-        userName: profile.displayName,
-        reason,
-        status: 'open',
-        createdAt: new Date().toISOString(),
-      },
-      ...prev,
-    ]);
-    showToast('Laporan soal terkirim ke tim editor.');
+  async function handleReportQuestion(
+    questionId: string,
+    reason: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    if (profile.isGuest || !auth.currentUser) {
+      return {
+        ok: false,
+        error: 'Silakan masuk terlebih dahulu agar laporan soal dapat disimpan dan ditindaklanjuti.',
+      };
+    }
+    try {
+      const res = await authorizedFetch('/api/question-reports', {
+        method: 'POST',
+        body: JSON.stringify({ questionId, reason }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.persisted) {
+        return {
+          ok: false,
+          error: data.error || 'Laporan soal gagal disimpan di server.',
+        };
+      }
+      if (data.report) {
+        setReports((prev) => [data.report as QuestionReportEntry, ...prev]);
+      }
+      showToast('Laporan soal berhasil disimpan di server untuk ditinjau editor.');
+      return { ok: true };
+    } catch {
+      return {
+        ok: false,
+        error: 'Koneksi bermasalah. Laporan soal belum tersimpan di server.',
+      };
+    }
   }
 
   function handleStartPackage(pkgId: string) {
@@ -1304,10 +1312,27 @@ export default function App() {
                   ]);
                   showToast(`Subkategori "${name}" ditambahkan.`);
                 }}
-                onResolveReport={(reportId) => {
-                  setReports((prev) =>
-                    prev.map((r) => (r.id === reportId ? { ...r, status: 'resolved' } : r))
-                  );
+                onResolveReport={async (reportId, nextStatus = 'resolved') => {
+                  try {
+                    const res = await authorizedFetch(`/api/admin/question-reports/${encodeURIComponent(reportId)}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({
+                        status: nextStatus,
+                        notifyStudent: true,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok || !data.report) {
+                      showToast(data.error || 'Gagal memperbarui status laporan di server.');
+                      return;
+                    }
+                    setReports((prev) =>
+                      prev.map((r) => (r.id === reportId ? (data.report as QuestionReportEntry) : r))
+                    );
+                    showToast(`Status laporan diperbarui ke "${nextStatus}".`);
+                  } catch {
+                    showToast('Koneksi bermasalah saat memperbarui laporan.');
+                  }
                 }}
               />
             )}

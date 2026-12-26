@@ -443,7 +443,17 @@ export function computeStudyInsights(
   streakDays: number,
   now: Date = new Date()
 ): StudyInsights {
-  const topicMap = new Map<string, { category: ExamCategory; subcategory: string; total: number; correct: number }>();
+  const topicMap = new Map<
+    string,
+    {
+      category: ExamCategory;
+      subcategory: string;
+      total: number;
+      correct: number;
+      earnedScore: number;
+      maxScore: number;
+    }
+  >();
 
   for (const a of attempts) {
     const key = `${a.category}::${a.subcategory}`;
@@ -452,9 +462,13 @@ export function computeStudyInsights(
       subcategory: a.subcategory,
       total: 0,
       correct: 0,
+      earnedScore: 0,
+      maxScore: 0,
     };
     item.total += 1;
-    if (a.isCorrect) item.correct += 1;
+    item.earnedScore += Math.max(0, a.earnedScore);
+    item.maxScore += Math.max(1, a.maxScore || 5);
+    if (a.category === 'TKP' ? a.earnedScore >= 5 : a.isCorrect) item.correct += 1;
     topicMap.set(key, item);
   }
 
@@ -467,9 +481,13 @@ export function computeStudyInsights(
         subcategory: q.subcategory,
         total: 0,
         correct: 0,
+        earnedScore: 0,
+        maxScore: 0,
       };
       item.total += 1;
-      if (q.isCorrect) item.correct += 1;
+      item.earnedScore += Math.max(0, q.earnedScore);
+      item.maxScore += Math.max(1, q.maxQuestionScore || 5);
+      if (q.category === 'TKP' ? q.earnedScore >= 5 : q.isCorrect) item.correct += 1;
       topicMap.set(key, item);
     }
   }
@@ -478,7 +496,10 @@ export function computeStudyInsights(
     category: t.category,
     subcategory: t.subcategory,
     attempts: t.total,
-    accuracyPercent: Math.round((t.correct / Math.max(1, t.total)) * 100),
+    accuracyPercent:
+      t.category === 'TKP'
+        ? Math.round((t.earnedScore / Math.max(1, t.maxScore)) * 100)
+        : Math.round((t.correct / Math.max(1, t.total)) * 100),
   }));
 
   const weakTopics = [...ranked]
@@ -529,13 +550,27 @@ export function computeStudyInsights(
     results.length >= 2 ? results[0].totalScore - results[1].totalScore : null;
 
   const totalSamples = attempts.length + results.reduce((acc, r) => acc + (r.totalQuestions - r.unansweredTotal), 0);
-  const totalCorrect =
-    attempts.filter((a) => a.isCorrect).length +
+  const totalEarned =
+    attempts.reduce((acc, a) => acc + Math.max(0, a.earnedScore), 0) +
     results.reduce(
-      (acc, r) => acc + r.reviewedQuestions.filter((q) => !q.isUnanswered && q.isCorrect).length,
+      (acc, r) =>
+        acc +
+        r.reviewedQuestions
+          .filter((q) => !q.isUnanswered)
+          .reduce((s, q) => s + Math.max(0, q.earnedScore), 0),
       0
     );
-  const overallAcc = totalSamples > 0 ? totalCorrect / totalSamples : 0;
+  const totalPossible =
+    attempts.reduce((acc, a) => acc + Math.max(1, a.maxScore || 5), 0) +
+    results.reduce(
+      (acc, r) =>
+        acc +
+        r.reviewedQuestions
+          .filter((q) => !q.isUnanswered)
+          .reduce((s, q) => s + Math.max(1, q.maxQuestionScore || 5), 0),
+      0
+    );
+  const overallAcc = totalPossible > 0 ? totalEarned / totalPossible : 0;
 
   let readinessScorePercent = 0;
   let readinessLabel: StudyInsights['readinessLabel'] = 'Belum Cukup Data';
@@ -558,8 +593,8 @@ export function computeStudyInsights(
       : mistakeEntries.some((e) => e.isDueToday)
         ? `Prioritaskan mengulang ${mistakeEntries.filter((e) => e.isDueToday).length} soal jatuh tempo di Buku Kesalahan Saya, lalu selesaikan Tantangan Soal Harian.`
         : weakTopics.length > 0
-          ? `Fokuskan 15–20 menit hari ini pada ${weakTopics[0].category}: ${weakTopics[0].subcategory} (akurasi ${weakTopics[0].accuracyPercent}%).`
-          : 'Pertahankan momentum dengan 10 soal Tantangan Harian agar akurasi tetap stabil di semua kategori.';
+          ? `Fokuskan 15–20 menit hari ini pada ${weakTopics[0].category}: ${weakTopics[0].subcategory} (${weakTopics[0].category === 'TKP' ? 'penguasaan' : 'akurasi'} ${weakTopics[0].accuracyPercent}%).`
+          : 'Pertahankan momentum dengan 10 soal Tantangan Harian agar penguasaan tetap stabil di semua kategori.';
 
   const weeklyRecommendation =
     results.length === 0
@@ -583,4 +618,166 @@ export function computeStudyInsights(
     readinessDisclaimer:
       'Indikator kesiapan merupakan estimasi edukasi internal dari riwayat latihan di LulusAja, bukan jaminan kelulusan seleksi CPNS resmi.',
   };
+}
+
+export type DiagnosticSize = 9 | 30 | 60;
+
+export function getEligibleDiagnosticSizes(questions: Question[]): {
+  size: DiagnosticSize;
+  label: string;
+  enabled: boolean;
+  availableCount: number;
+  requiredPerCategory: Record<ExamCategory, number>;
+}[] {
+  const published = questions.filter((q) => isPublishedQuestion(q));
+  const pool = published.length > 0 ? published : questions;
+  const counts: Record<ExamCategory, number> = {
+    TWK: pool.filter((q) => q.category === 'TWK').length,
+    TIU: pool.filter((q) => q.category === 'TIU').length,
+    TKP: pool.filter((q) => q.category === 'TKP').length,
+  };
+  const specs: { size: DiagnosticSize; label: string; req: Record<ExamCategory, number> }[] = [
+    { size: 9, label: 'Asesmen Cepat (9 Soal)', req: { TWK: 3, TIU: 3, TKP: 3 } },
+    { size: 30, label: 'Asesmen Standar (30 Soal)', req: { TWK: 10, TIU: 10, TKP: 10 } },
+    { size: 60, label: 'Asesmen Lengkap (60 Soal)', req: { TWK: 20, TIU: 20, TKP: 20 } },
+  ];
+  return specs.map((s) => ({
+    size: s.size,
+    label: s.label,
+    availableCount: pool.length,
+    requiredPerCategory: s.req,
+    enabled:
+      counts.TWK >= s.req.TWK && counts.TIU >= s.req.TIU && counts.TKP >= s.req.TKP,
+  }));
+}
+
+/**
+ * Selects balanced, topic-diverse diagnostic questions (never always taking the first N items).
+ */
+export function buildDiagnosticQuestions(
+  questions: Question[],
+  size: DiagnosticSize,
+  seed: string = computeTodayDateKey()
+): Question[] {
+  const sizes = getEligibleDiagnosticSizes(questions);
+  const spec = sizes.find((s) => s.size === size);
+  if (!spec || !spec.enabled) return [];
+
+  const published = questions.filter((q) => isPublishedQuestion(q));
+  const pool = published.length > 0 ? published : questions;
+  const chosen: Question[] = [];
+
+  for (const cat of ['TWK', 'TIU', 'TKP'] as ExamCategory[]) {
+    const needed = spec.requiredPerCategory[cat];
+    const catItems = pool
+      .filter((q) => q.category === cat)
+      .sort(
+        (a, b) =>
+          deterministicHash(`${seed}::diag::${a.id}`) -
+          deterministicHash(`${seed}::diag::${b.id}`)
+      );
+
+    // Round-robin across subcategories for balanced topic coverage
+    const bySub = new Map<string, Question[]>();
+    for (const q of catItems) {
+      const list = bySub.get(q.subcategory) ?? [];
+      list.push(q);
+      bySub.set(q.subcategory, list);
+    }
+    const subKeys = Array.from(bySub.keys());
+    let picked = 0;
+    let round = 0;
+    while (picked < needed && subKeys.length > 0) {
+      let addedInRound = false;
+      for (const sk of subKeys) {
+        if (picked >= needed) break;
+        const list = bySub.get(sk)!;
+        if (round < list.length) {
+          chosen.push(list[round]);
+          picked += 1;
+          addedInRound = true;
+        }
+      }
+      if (!addedInRound) break;
+      round += 1;
+    }
+  }
+  return chosen;
+}
+
+export interface SmartLearningDay {
+  day: number;
+  dateKey: string;
+  focusCategory: ExamCategory | 'SIMULASI' | 'EVALUASI';
+  title: string;
+  minutes: number;
+  tasks: string[];
+}
+
+/**
+ * Deterministic "LulusAja Smart Learning" scheduler (7/30/60/90 days or custom) — zero Gemini API calls.
+ */
+export function buildSmartLearningSchedule(params: {
+  durationDays: number;
+  dailyMinutes: number;
+  startDate?: Date;
+  weakCategory?: ExamCategory;
+}): SmartLearningDay[] {
+  const days = Math.max(7, Math.min(180, Math.round(params.durationDays)));
+  const start = params.startDate ? new Date(params.startDate) : new Date();
+  const baseOrder: ExamCategory[] = params.weakCategory
+    ? [
+        params.weakCategory,
+        ...(['TWK', 'TIU', 'TKP'] as ExamCategory[]).filter((c) => c !== params.weakCategory),
+      ]
+    : ['TWK', 'TIU', 'TKP'];
+
+  const schedule: SmartLearningDay[] = [];
+  for (let d = 1; d <= days; d += 1) {
+    const dt = new Date(start);
+    dt.setDate(start.getDate() + (d - 1));
+    const dateKey = computeTodayDateKey(dt);
+
+    if (d % 7 === 0) {
+      schedule.push({
+        day: d,
+        dateKey,
+        focusCategory: 'SIMULASI',
+        title: `Evaluasi Mingguan & Simulasi CAT (Hari ${d})`,
+        minutes: Math.max(params.dailyMinutes, 30),
+        tasks: [
+          'Kerjakan 1 paket simulasi CAT terukur',
+          'Tinjau skor TWK/TIU/TKP & pembobotan waktu',
+          'Masukkan soal keliru ke Buku Kesalahan Saya',
+        ],
+      });
+    } else if (d % 7 === 6) {
+      schedule.push({
+        day: d,
+        dateKey,
+        focusCategory: 'EVALUASI',
+        title: `Tinjauan Buku Kesalahan & Pengulangan (Hari ${d})`,
+        minutes: params.dailyMinutes,
+        tasks: [
+          'Ulangi seluruh soal jatuh tempo di Buku Kesalahan Saya',
+          'Catat konsep atau rumus yang masih sering tertukar',
+        ],
+      });
+    } else {
+      const cat = baseOrder[(d - 1) % baseOrder.length];
+      schedule.push({
+        day: d,
+        dateKey,
+        focusCategory: cat,
+        title: `Fokus ${cat}: Fondasi & Latihan Bertahap`,
+        minutes: params.dailyMinutes,
+        tasks: [
+          `Pelajari 1 ringkasan materi ${cat}`,
+          `Kerjakan minimal ${Math.max(5, Math.round(params.dailyMinutes / 3))} soal latihan ${cat}`,
+          'Baca pembahasan untuk setiap opsi jawaban',
+        ],
+      });
+    }
+  }
+  return schedule;
 }

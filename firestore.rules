@@ -1,5 +1,36 @@
 rules_version = '2';
 
+// Assumed Data Model (LulusAja V6 — Hardened Per-Question Normalized Schema):
+// - users/{userId}: uid (str, imm), displayName (str 1..80), email (req str <=160, matches auth token lowercased on create, imm), photoURL (opt https str <=500), role (enum), province/city/targetFormation (str bounds), dailyGoalMinutes (10..480), dailyGoalQuestions (5..300), leaderboardOptIn (bool), xp/streakDays/totalStudyMinutes (server-controlled stats), createdAt/updatedAt (timestamp)
+// - learning_progress/{userId}: userId (imm), totalAnswered/totalCorrect/totalIncorrect (int, correct+incorrect <= answered), bounded lists & strictly typed maps (onboarding, dailyChallenge, notifPrefs), updatedAt (timestamp)
+// - learning_progress/{userId}/attempts/{attemptId}: immutable practice attempts strictly owner-isolated (earnedScore <= maxScore, strict ISO-8601 attemptedAt)
+// - exam_results/{resultId}: server-authored verified graded results (client create denied; owner/admin read)
+// - leaderboards/{entryId}: server-authored opt-in public entries (signed-in read, client create denied, owner may opt out/edit display but cannot force opt-in)
+// - question_reports/{reportId}: userId (imm), userName (opt str <=80), questionId (imm), reason (str 5..500), status (open|reviewed|resolved|rejected), editorNote/revisionVersionId/studentNotified/resolvedAt/resolvedBy (admin-only), createdAt (timestamp, imm), updatedAt (timestamp)
+// - notifications/{notificationId}: per-user notifications (types match app enums + optional targetView; owners may only toggle read)
+// - exam_configurations/{configId}: public read (no admin PII), admin write (updatedBy == request.auth.uid)
+// - official_regulations/{regId}: public read only for verified statuses (Berlaku|Referensi Historis) or admin, admin validated write (required updatedAt == request.time)
+// - verified_announcements/{announcementId}: public read only when isOfficialConfirmed == true or admin, admin validated write (required updatedAt == request.time)
+// - update_schedules/{scheduleId}: admin only validated write (required keys & updatedAt == request.time)
+// - pipeline_logs/{logId}: admin read & append-only create (actorUid == request.auth.uid, createdAt == request.time)
+// - audit_logs/{logId}: admin read & append-only create
+// - Server-only (client denied): question_answer_keys, question_public_content, question_versions, exam_sessions (+ answers), system_settings, ai_cache, ai_usage (+ users), ai_budget_reservations, official_sources, scheduled_jobs, job_runs, distributed_locks, server_state, question_bank_versions, scheduler_job_runs, admins writes
+//
+// Access Matrix:
+// - users: get(owner|admin), list(admin), create(verified owner, role=='student', matching lowercased token email, initial stats), update(primaryOwner|admin non-privileged|verified owner safe fields with immutable uid/email/createdAt/stats), delete(verified owner|admin except primaryOwner)
+// - learning_progress (+ attempts): get/list/delete(verified owner|admin); attempts immutable on update (idempotent retries only)
+// - exam_results: get/delete(verified owner|admin), list(owner query|admin), create(server Admin SDK only), update(admin immutable userId/packageId/createdAt)
+// - leaderboards: get/list(signed-in & (isPublic|owner|admin)), create(server Admin SDK only), update(admin immutable userId/createdAt | verified owner display/opt-out only), delete(admin)
+// - question_reports: get/list(owner|admin), create(verified owner, open only), update(admin immutable attribution & required timestamps), delete(admin)
+// - questions: admin only (server Admin SDK strips secrets for public APIs)
+// - exam_configurations: public read, admin write
+// - official_regulations: public read if verified status | admin, admin write
+// - verified_announcements: public read if confirmed | admin, admin write
+// - update_schedules: admin read/write
+// - notifications: get/delete(verified owner|admin), list(owner query|admin), create(admin), update(admin immutable userId/createdAt | verified owner read flag)
+// - audit_logs/pipeline_logs: admin read & append-only create
+// - Server-only collections: allow read, write: if false
+
 service cloud.firestore {
   match /databases/{database}/documents {
     // Global default-deny safety net
@@ -8,7 +39,11 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     function incoming() {
@@ -24,7 +59,7 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.token.get('email_verified', false) == true;
     }
 
     function isOwner(uid) {
@@ -32,22 +67,25 @@ service cloud.firestore {
     }
 
     function isPrimaryOwner() {
-      return (isSignedIn() && request.auth.token.role == 'SUPER_ADMIN' && request.auth.token.entitlement == 'OWNER_LIFETIME') ||
-        (isVerified() && request.auth.token.email == 'safrizalalal1998@gmail.com');
-    }
-
-    function isAdmin() {
-      return isPrimaryOwner() || (
-        isSignedIn() && (
-          request.auth.token.admin == true ||
-          request.auth.token.role == 'SUPER_ADMIN' ||
-          (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
-        )
+      return isVerified() && (
+        (request.auth.token.get('role', '') == 'SUPER_ADMIN' && request.auth.token.get('entitlement', '') == 'OWNER_LIFETIME') ||
+        request.auth.token.get('email', '').lower() == 'safrizalalal1998@gmail.com'
       );
     }
 
+    // Strictly uses verified primary owner email or explicit SUPER_ADMIN claim (no unconfigured token.admin or DB lookup)
+    function isAdmin() {
+      return isPrimaryOwner() || (
+        isVerified() && request.auth.token.get('role', '') == 'SUPER_ADMIN'
+      );
+    }
+
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 500 && (url == '' || url.matches('^https://.*'));
+    }
+
     function isValidUserProfile(data) {
-      return data.keys().hasAll(['uid', 'displayName', 'role', 'leaderboardOptIn', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'role', 'leaderboardOptIn', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
           'uid', 'displayName', 'email', 'photoURL', 'role',
           'province', 'city', 'targetFormation',
@@ -57,8 +95,8 @@ service cloud.firestore {
         ])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
-        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
-        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || isValidPhotoUrl(data.photoURL))
         && data.role in ['student', 'premium_student', 'content_editor', 'admin', 'super_admin']
         && (!('province' in data) || (data.province is string && data.province.size() <= 80))
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
@@ -73,6 +111,50 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidOnboardingMap(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'completed', 'skipped', 'currentLevel', 'targetExam', 'dailyDurationMinutes',
+          'targetExamDate', 'diagnosticCompletedAt', 'diagnosticScorePercent',
+          'diagnosticWeakCategory', 'updatedAt'
+        ])
+        && (!('completed' in m) || m.completed is bool)
+        && (!('skipped' in m) || m.skipped is bool)
+        && (!('currentLevel' in m) || m.currentLevel in ['Pemula', 'Menengah', 'Berpengalaman'])
+        && (!('targetExam' in m) || (m.targetExam is string && m.targetExam.size() <= 60))
+        && (!('dailyDurationMinutes' in m) || (m.dailyDurationMinutes is int && m.dailyDurationMinutes >= 10 && m.dailyDurationMinutes <= 240))
+        && (!('targetExamDate' in m) || (m.targetExamDate is string && m.targetExamDate.size() <= 40))
+        && (!('diagnosticCompletedAt' in m) || (m.diagnosticCompletedAt is string && m.diagnosticCompletedAt.size() <= 40))
+        && (!('diagnosticScorePercent' in m) || (m.diagnosticScorePercent is number && m.diagnosticScorePercent >= 0 && m.diagnosticScorePercent <= 100))
+        && (!('diagnosticWeakCategory' in m) || m.diagnosticWeakCategory in ['TWK', 'TIU', 'TKP'])
+        && (!('updatedAt' in m) || (m.updatedAt is string && m.updatedAt.size() <= 40));
+    }
+
+    function isValidDailyChallengeMap(m) {
+      return m is map
+        && m.keys().hasOnly(['dateKey', 'questionIds', 'answers', 'completedAt', 'rewardClaimedDate', 'rewardXp'])
+        && (!('dateKey' in m) || (m.dateKey is string && m.dateKey.size() <= 16))
+        && (!('questionIds' in m) || (m.questionIds is list && m.questionIds.size() <= 30))
+        && (!('answers' in m) || (m.answers is map && m.answers.keys().size() <= 30))
+        && (!('completedAt' in m) || (m.completedAt is string && m.completedAt.size() <= 40))
+        && (!('rewardClaimedDate' in m) || (m.rewardClaimedDate is string && m.rewardClaimedDate.size() <= 16))
+        && (!('rewardXp' in m) || (m.rewardXp is int && m.rewardXp >= 0 && m.rewardXp <= 100));
+    }
+
+    function isValidNotifPrefsMap(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'newQuestions', 'newTryouts', 'officialAnnouncements',
+          'learningReminders', 'dailyChallenge', 'achievements'
+        ])
+        && (!('newQuestions' in m) || m.newQuestions is bool)
+        && (!('newTryouts' in m) || m.newTryouts is bool)
+        && (!('officialAnnouncements' in m) || m.officialAnnouncements is bool)
+        && (!('learningReminders' in m) || m.learningReminders is bool)
+        && (!('dailyChallenge' in m) || m.dailyChallenge is bool)
+        && (!('achievements' in m) || m.achievements is bool);
+    }
+
     function isValidLearningProgress(data) {
       return data.keys().hasAll(['userId', 'totalAnswered', 'totalCorrect', 'totalIncorrect', 'updatedAt'])
         && data.keys().hasOnly([
@@ -84,13 +166,14 @@ service cloud.firestore {
         && data.totalAnswered is int && data.totalAnswered >= 0 && data.totalAnswered <= 1000000
         && data.totalCorrect is int && data.totalCorrect >= 0 && data.totalCorrect <= 1000000
         && data.totalIncorrect is int && data.totalIncorrect >= 0 && data.totalIncorrect <= 1000000
+        && data.totalCorrect + data.totalIncorrect <= data.totalAnswered
         && (!('completedModuleIds' in data) || (data.completedModuleIds is list && data.completedModuleIds.size() <= 100))
         && (!('bookmarkedQuestionIds' in data) || (data.bookmarkedQuestionIds is list && data.bookmarkedQuestionIds.size() <= 200))
         && (!('mistakeQuestionIds' in data) || (data.mistakeQuestionIds is list && data.mistakeQuestionIds.size() <= 200))
         && (!('unlockedBadges' in data) || (data.unlockedBadges is list && data.unlockedBadges.size() <= 50))
-        && (!('onboarding' in data) || (data.onboarding is map && data.onboarding.keys().size() <= 16))
-        && (!('dailyChallenge' in data) || (data.dailyChallenge is map && data.dailyChallenge.keys().size() <= 10))
-        && (!('notifPrefs' in data) || (data.notifPrefs is map && data.notifPrefs.keys().size() <= 12))
+        && (!('onboarding' in data) || isValidOnboardingMap(data.onboarding))
+        && (!('dailyChallenge' in data) || isValidDailyChallengeMap(data.dailyChallenge))
+        && (!('notifPrefs' in data) || isValidNotifPrefsMap(data.notifPrefs))
         && data.updatedAt is timestamp;
     }
 
@@ -106,13 +189,15 @@ service cloud.firestore {
         && isValidId(data.userId)
         && data.questionId is string && data.questionId.size() >= 1 && data.questionId.size() <= 128
         && data.category in ['TWK', 'TIU', 'TKP']
-        && data.subcategory is string && data.subcategory.size() <= 100
+        && data.subcategory is string && data.subcategory.size() >= 1 && data.subcategory.size() <= 100
         && data.difficulty in ['Pemula', 'Menengah', 'Lanjutan', 'Mahir']
         && data.selectedKey in ['A', 'B', 'C', 'D', 'E']
         && data.earnedScore is int && data.earnedScore >= 0 && data.earnedScore <= 10
         && data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 10
+        && data.earnedScore <= data.maxScore
         && data.isCorrect is bool
-        && data.attemptedAt is string && data.attemptedAt.size() <= 64;
+        && data.attemptedAt is string && data.attemptedAt.size() >= 20 && data.attemptedAt.size() <= 40
+        && data.attemptedAt.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$');
     }
 
     function isValidExamResult(data) {
@@ -129,20 +214,26 @@ service cloud.firestore {
         && isValidId(data.packageId)
         && data.packageTitle is string && data.packageTitle.size() >= 1 && data.packageTitle.size() <= 160
         && (!('configYear' in data) || (data.configYear is int && data.configYear >= 2020 && data.configYear <= 2040))
-        && data.twkScore is int && data.twkScore >= 0 && data.twkScore <= 500
-        && data.tiuScore is int && data.tiuScore >= 0 && data.tiuScore <= 500
-        && data.tkpScore is int && data.tkpScore >= 0 && data.tkpScore <= 500
-        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 1500
-        && data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 1500
+        && data.twkScore is int && data.twkScore >= 0 && data.twkScore <= 150
+        && data.tiuScore is int && data.tiuScore >= 0 && data.tiuScore <= 175
+        && data.tkpScore is int && data.tkpScore >= 0 && data.tkpScore <= 225
+        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 550
+        && data.maxScore is int && data.maxScore >= 1 && data.maxScore <= 550
+        && data.totalScore == data.twkScore + data.tiuScore + data.tkpScore
+        && data.totalScore <= data.maxScore
         && data.passedAll is bool
         && (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 18000))
-        && (!('totalQuestions' in data) || (data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 500))
-        && (!('unansweredCount' in data) || (data.unansweredCount is int && data.unansweredCount >= 0 && data.unansweredCount <= 500))
+        && (!('totalQuestions' in data) || (data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200))
+        && (!('unansweredCount' in data) || (data.unansweredCount is int && data.unansweredCount >= 0 && data.unansweredCount <= 200))
+        && (!('unansweredCount' in data) || !('totalQuestions' in data) || data.unansweredCount <= data.totalQuestions)
         && data.createdAt is timestamp;
     }
 
     function isValidLeaderboardEntry(data) {
-      return data.keys().hasAll(['userId', 'publicName', 'packageId', 'totalScore', 'isPublic', 'createdAt'])
+      return data.keys().hasAll([
+          'userId', 'publicName', 'packageId', 'twkScore', 'tiuScore',
+          'tkpScore', 'totalScore', 'isPublic', 'createdAt'
+        ])
         && data.keys().hasOnly([
           'userId', 'publicName', 'packageId', 'province', 'city',
           'twkScore', 'tiuScore', 'tkpScore', 'totalScore',
@@ -153,10 +244,11 @@ service cloud.firestore {
         && isValidId(data.packageId)
         && (!('province' in data) || (data.province is string && data.province.size() <= 80))
         && (!('city' in data) || (data.city is string && data.city.size() <= 80))
-        && (!('twkScore' in data) || (data.twkScore is int && data.twkScore >= 0 && data.twkScore <= 500))
-        && (!('tiuScore' in data) || (data.tiuScore is int && data.tiuScore >= 0 && data.tiuScore <= 500))
-        && (!('tkpScore' in data) || (data.tkpScore is int && data.tkpScore >= 0 && data.tkpScore <= 500))
-        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 1500
+        && data.twkScore is int && data.twkScore >= 0 && data.twkScore <= 150
+        && data.tiuScore is int && data.tiuScore >= 0 && data.tiuScore <= 175
+        && data.tkpScore is int && data.tkpScore >= 0 && data.tkpScore <= 225
+        && data.totalScore is int && data.totalScore >= 0 && data.totalScore <= 550
+        && data.totalScore == data.twkScore + data.tiuScore + data.tkpScore
         && (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 18000))
         && data.isPublic is bool
         && data.createdAt is timestamp;
@@ -164,12 +256,23 @@ service cloud.firestore {
 
     function isValidQuestionReport(data) {
       return data.keys().hasAll(['userId', 'questionId', 'reason', 'status', 'createdAt'])
-        && data.keys().hasOnly(['userId', 'questionId', 'reason', 'status', 'createdAt'])
+        && data.keys().hasOnly([
+          'userId', 'userName', 'questionId', 'reason', 'status',
+          'editorNote', 'revisionVersionId', 'studentNotified',
+          'createdAt', 'updatedAt', 'resolvedAt', 'resolvedBy'
+        ])
         && isValidId(data.userId)
+        && (!('userName' in data) || (data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80))
         && isValidId(data.questionId)
         && data.reason is string && data.reason.size() >= 5 && data.reason.size() <= 500
-        && data.status in ['open', 'reviewed', 'resolved']
-        && data.createdAt is timestamp;
+        && data.status in ['open', 'reviewed', 'resolved', 'rejected']
+        && (!('editorNote' in data) || (data.editorNote is string && data.editorNote.size() <= 500))
+        && (!('revisionVersionId' in data) || (data.revisionVersionId is string && data.revisionVersionId.size() <= 160))
+        && (!('studentNotified' in data) || data.studentNotified is bool)
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp)
+        && (!('resolvedAt' in data) || data.resolvedAt is timestamp)
+        && (!('resolvedBy' in data) || (data.resolvedBy is string && data.resolvedBy.size() <= 160));
     }
 
     function isValidQuestionItem(data) {
@@ -184,23 +287,27 @@ service cloud.firestore {
     }
 
     function isValidExamConfig(data) {
-      return data.keys().hasAll(['year', 'label', 'durationMinutes', 'updatedAt'])
+      return data.keys().hasAll(['year', 'label', 'durationMinutes', 'updatedBy', 'updatedAt'])
         && data.keys().hasOnly(['year', 'label', 'durationMinutes', 'updatedBy', 'updatedAt'])
         && data.year is int && data.year >= 2020 && data.year <= 2040
         && data.label is string && data.label.size() >= 2 && data.label.size() <= 120
         && data.durationMinutes is int && data.durationMinutes >= 5 && data.durationMinutes <= 300
-        && (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
         && data.updatedAt is timestamp;
     }
 
     function isValidNotification(data) {
       return data.keys().hasAll(['userId', 'title', 'message', 'type', 'read', 'createdAt'])
-        && data.keys().hasOnly(['userId', 'title', 'message', 'type', 'read', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'message', 'type', 'read', 'targetView', 'createdAt'])
         && isValidId(data.userId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 400
-        && data.type in ['reminder', 'tryout', 'result', 'milestone', 'system']
+        && data.type in [
+          'reminder', 'tryout', 'result', 'milestone', 'system',
+          'daily_challenge', 'official_announcement', 'new_question'
+        ]
         && data.read is bool
+        && (!('targetView' in data) || (data.targetView is string && data.targetView.size() <= 40))
         && data.createdAt is timestamp;
     }
 
@@ -213,159 +320,241 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Users collection (PII isolated to owner or admin; primary owner protected against downgrade/delete)
+    function isValidOfficialRegulation(data) {
+      return data.keys().hasAll(['code', 'title', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'title', 'status', 'url', 'publicationDate', 'verifiedAt', 'summary', 'updatedAt'])
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 120
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 240
+        && data.status in ['Berlaku', 'Referensi Historis', 'Menunggu Verifikasi']
+        && (!('url' in data) || (data.url is string && data.url.size() <= 500 && data.url.matches('^https://.*')))
+        && (!('publicationDate' in data) || (data.publicationDate is string && data.publicationDate.size() <= 40))
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 2000))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVerifiedAnnouncement(data) {
+      return data.keys().hasAll(['title', 'isOfficialConfirmed', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'sourceUrl', 'isOfficialConfirmed', 'summary', 'publicationDate', 'verifiedAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 240
+        && data.isOfficialConfirmed is bool
+        && (!('sourceUrl' in data) || (data.sourceUrl is string && data.sourceUrl.size() <= 500 && data.sourceUrl.matches('^https://.*')))
+        && (!('summary' in data) || (data.summary is string && data.summary.size() <= 2000))
+        && (!('publicationDate' in data) || (data.publicationDate is string && data.publicationDate.size() <= 40))
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUpdateSchedule(data) {
+      return data.keys().hasAll([
+          'dailyOfficialCheck', 'weeklyQuestionGeneration', 'maxAiGenerationsPerDay', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'dailyOfficialCheck', 'weeklyQuestionGeneration', 'weeklyContentReview',
+          'monthlyTryoutPrep', 'regulatoryCurriculumUpdate', 'maxAiGenerationsPerDay',
+          'maxRetries', 'cloudSchedulerConfigured', 'lastSuccessfulSyncAt',
+          'nextScheduledSyncLabel', 'aiGenerationsToday', 'aiGenerationsDateKey', 'updatedAt'
+        ])
+        && data.dailyOfficialCheck is bool
+        && data.weeklyQuestionGeneration is bool
+        && (!('weeklyContentReview' in data) || data.weeklyContentReview is bool)
+        && (!('monthlyTryoutPrep' in data) || data.monthlyTryoutPrep is bool)
+        && (!('regulatoryCurriculumUpdate' in data) || data.regulatoryCurriculumUpdate is bool)
+        && data.maxAiGenerationsPerDay is int && data.maxAiGenerationsPerDay >= 0 && data.maxAiGenerationsPerDay <= 200
+        && (!('maxRetries' in data) || (data.maxRetries is int && data.maxRetries >= 0 && data.maxRetries <= 5))
+        && (!('cloudSchedulerConfigured' in data) || data.cloudSchedulerConfigured is bool)
+        && (!('lastSuccessfulSyncAt' in data) || (data.lastSuccessfulSyncAt == null || (data.lastSuccessfulSyncAt is string && data.lastSuccessfulSyncAt.size() <= 64)))
+        && (!('nextScheduledSyncLabel' in data) || (data.nextScheduledSyncLabel is string && data.nextScheduledSyncLabel.size() <= 300))
+        && (!('aiGenerationsToday' in data) || (data.aiGenerationsToday is int && data.aiGenerationsToday >= 0 && data.aiGenerationsToday <= 500))
+        && (!('aiGenerationsDateKey' in data) || (data.aiGenerationsDateKey is string && data.aiGenerationsDateKey.size() <= 16))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPipelineLog(data) {
+      return data.keys().hasAll(['jobType', 'status', 'summary', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['jobType', 'status', 'summary', 'actorUid', 'createdAt'])
+        && data.jobType is string && data.jobType.size() >= 2 && data.jobType.size() <= 80
+        && data.status in ['success', 'warning', 'error', 'pending_config']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && isValidId(data.actorUid)
+        && data.createdAt is timestamp;
+    }
+
+    // Users collection (allow get WITHOUT resource != null so first-time signup sees snap.exists() == false!)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isVerified() && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == request.auth.uid
+        && incoming().email.lower() == request.auth.token.get('email', '').lower()
         && incoming().role == 'student'
+        && incoming().get('xp', 0) == 0
+        && incoming().get('streakDays', 0) <= 1
+        && incoming().get('totalStudyMinutes', 0) == 0
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isValidUserProfile(incoming()) && (
-        (isPrimaryOwner()) ||
-        (isAdmin()
-          && (!('email' in existing()) || existing().email != 'safrizalalal1998@gmail.com')
-          && incoming().role != 'super_admin') || (
-          isVerified() && isOwner(userId)
-          && incoming().uid == existing().uid
-          && incoming().role == existing().role
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName', 'photoURL', 'province', 'city', 'targetFormation',
-            'dailyGoalMinutes', 'dailyGoalQuestions', 'leaderboardOptIn',
-            'xp', 'streakDays', 'totalStudyMinutes', 'updatedAt'
-          ])
-        )
-      );
-      allow delete: if isValidId(userId)
-        && (!('email' in existing()) || existing().email != 'safrizalalal1998@gmail.com')
+      allow update: if isValidId(userId) && isValidUserProfile(incoming())
+        && areImmutableFieldsUnchanged(['uid', 'email', 'createdAt'])
+        && incoming().updatedAt == request.time
+        && (
+          isPrimaryOwner() ||
+          (isAdmin()
+            && existing().get('email', '').lower() != 'safrizalalal1998@gmail.com'
+            && incoming().role == existing().role) ||
+          (isVerified() && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'province', 'city', 'targetFormation',
+              'dailyGoalMinutes', 'dailyGoalQuestions', 'leaderboardOptIn', 'updatedAt'
+            ]))
+        );
+      allow delete: if isValidId(userId) && resource != null && isVerified()
+        && existing().get('email', '').lower() != 'safrizalalal1998@gmail.com'
         && (isOwner(userId) || isAdmin());
     }
 
-    // Learning progress (owner or admin)
+    // Learning progress (allow get WITHOUT resource != null so new users sync attempts/results cleanly!)
     match /learning_progress/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isVerified() && isOwner(userId)
         && isValidLearningProgress(incoming())
         && incoming().userId == request.auth.uid
+        && incoming().get('unlockedBadges', []).size() == 0
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isValidLearningProgress(incoming()) && (
-        isAdmin() || (
-          isVerified() && isOwner(userId)
-          && incoming().userId == existing().userId
-          && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly([
-            'totalAnswered', 'totalCorrect', 'totalIncorrect',
-            'completedModuleIds', 'bookmarkedQuestionIds', 'mistakeQuestionIds',
-            'unlockedBadges', 'onboarding', 'dailyChallenge', 'notifPrefs', 'updatedAt'
-          ])
-        )
-      );
-      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow update: if isValidId(userId) && isValidLearningProgress(incoming())
+        && areImmutableFieldsUnchanged(['userId'])
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            isVerified() && isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'totalAnswered', 'totalCorrect', 'totalIncorrect',
+              'completedModuleIds', 'bookmarkedQuestionIds', 'mistakeQuestionIds',
+              'onboarding', 'dailyChallenge', 'notifPrefs', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && resource != null && (isAdmin() || (isVerified() && isOwner(userId)));
 
-      // Cross-device practice attempts subcollection (strictly owner-isolated)
+      // Cross-device practice attempts subcollection (strictly owner-isolated & immutable)
       match /attempts/{attemptId} {
         allow get, list: if isValidId(userId) && (isOwner(userId) || isAdmin());
-        allow create, update: if isValidId(userId) && isValidId(attemptId)
+        allow create: if isValidId(userId) && isValidId(attemptId)
           && isVerified() && isOwner(userId)
           && isValidPracticeAttemptDoc(incoming())
           && incoming().userId == request.auth.uid;
-        allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow update: if isValidId(userId) && isValidId(attemptId)
+          && isVerified() && isOwner(userId)
+          && isValidPracticeAttemptDoc(incoming())
+          && incoming() == existing();
+        allow delete: if isValidId(userId) && (isAdmin() || (isVerified() && isOwner(userId)));
       }
     }
 
-    // Exam results (owner or admin)
+    // Exam results (server Admin SDK creates verified scores; client create strictly denied)
     match /exam_results/{resultId} {
-      allow get: if isValidId(resultId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow create: if isValidId(resultId) && isVerified()
-        && isValidExamResult(incoming())
-        && incoming().userId == request.auth.uid
-        && incoming().createdAt == request.time;
-      allow update: if isValidId(resultId) && isValidExamResult(incoming()) && isAdmin();
-      allow delete: if isValidId(resultId) && (isOwner(existing().userId) || isAdmin());
+      allow get: if isValidId(resultId) && (isAdmin() || (resource != null && isOwner(existing().get('userId', ''))));
+      allow list: if isSignedIn() && (isAdmin() || existing().get('userId', '') == request.auth.uid);
+      allow create: if false;
+      allow update: if isValidId(resultId) && isValidExamResult(incoming()) && isAdmin()
+        && areImmutableFieldsUnchanged(['userId', 'packageId', 'createdAt']);
+      allow delete: if isValidId(resultId) && (isAdmin() || (resource != null && isVerified() && isOwner(existing().get('userId', ''))));
     }
 
-    // Public opt-in leaderboard (NO PII)
+    // Public opt-in leaderboard (server Admin SDK publishes verified scores; signed-in read only)
     match /leaderboards/{entryId} {
-      allow get: if isValidId(entryId) && (existing().isPublic == true || isOwner(existing().userId) || isAdmin());
-      allow list: if existing().isPublic == true || isAdmin();
-      allow create: if isValidId(entryId) && isVerified()
-        && isValidLeaderboardEntry(incoming())
-        && incoming().userId == request.auth.uid
-        && incoming().createdAt == request.time;
+      allow get: if isValidId(entryId) && isSignedIn()
+        && (isAdmin() || (resource != null && (existing().get('isPublic', false) == true || isOwner(existing().get('userId', '')))));
+      allow list: if isSignedIn()
+        && (isAdmin() || existing().get('isPublic', false) == true || existing().get('userId', '') == request.auth.uid);
+      allow create: if false;
       allow update: if isValidId(entryId) && isValidLeaderboardEntry(incoming()) && (
-        isAdmin() || (
-          isVerified() && isOwner(existing().userId)
-          && incoming().userId == existing().userId
-          && incoming().createdAt == existing().createdAt
+        (isAdmin() && areImmutableFieldsUnchanged(['userId', 'createdAt'])) || (
+          isVerified() && isOwner(existing().get('userId', ''))
+          && areImmutableFieldsUnchanged([
+            'userId', 'packageId', 'twkScore', 'tiuScore', 'tkpScore',
+            'totalScore', 'durationSeconds', 'createdAt'
+          ])
+          && (existing().get('isPublic', false) == true || incoming().isPublic == false)
           && incoming().diff(existing()).affectedKeys().hasOnly(['publicName', 'province', 'city', 'isPublic'])
         )
       );
-      allow delete: if isValidId(entryId) && (isOwner(existing().userId) || isAdmin());
+      allow delete: if isValidId(entryId) && (isAdmin() || (resource != null && isVerified() && isOwner(existing().get('userId', ''))));
     }
 
     // Question reports
     match /question_reports/{reportId} {
-      allow get: if isValidId(reportId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(reportId) && (isAdmin() || (resource != null && isOwner(existing().get('userId', ''))));
+      allow list: if isSignedIn() && (isAdmin() || existing().get('userId', '') == request.auth.uid);
       allow create: if isValidId(reportId) && isVerified()
         && isValidQuestionReport(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'open'
+        && incoming().get('studentNotified', false) == false
+        && !('editorNote' in incoming())
+        && !('revisionVersionId' in incoming())
+        && !('updatedAt' in incoming())
+        && !('resolvedAt' in incoming())
+        && !('resolvedBy' in incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidId(reportId) && isValidQuestionReport(incoming()) && isAdmin()
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        && areImmutableFieldsUnchanged(['userId', 'userName', 'questionId', 'reason', 'createdAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'editorNote', 'revisionVersionId', 'studentNotified',
+          'updatedAt', 'resolvedAt', 'resolvedBy'
+        ])
+        && ('updatedAt' in incoming()) && incoming().updatedAt == request.time
+        && (
+          (incoming().status in ['resolved', 'rejected']
+            && ('resolvedBy' in incoming()) && incoming().resolvedBy == request.auth.uid
+            && ('resolvedAt' in incoming()) && incoming().resolvedAt == request.time) ||
+          (incoming().status in ['open', 'reviewed']
+            && !('resolvedAt' in incoming())
+            && !('resolvedBy' in incoming()))
+        );
       allow delete: if isValidId(reportId) && isAdmin();
     }
 
     // Admin-managed questions metadata
     match /questions/{questionId} {
-      allow get: if isValidId(questionId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(questionId) && isAdmin()
-        && isValidQuestionItem(incoming())
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(questionId) && isAdmin()
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(questionId) && isAdmin()
         && isValidQuestionItem(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(questionId) && isAdmin();
     }
 
-    // Exam configuration metadata
+    // Exam configuration metadata (public read, admin write with required UID attribution)
     match /exam_configurations/{configId} {
       allow get: if isValidId(configId);
-      allow list: if existing().year >= 2020;
+      allow list: if isAdmin() || existing().get('year', 0) >= 2020;
       allow create, update: if isValidId(configId) && isAdmin()
         && isValidExamConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(configId) && isAdmin();
     }
 
     // User notifications
     match /notifications/{notificationId} {
-      allow get: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(notificationId) && (isAdmin() || (resource != null && isOwner(existing().get('userId', ''))));
+      allow list: if isSignedIn() && (isAdmin() || existing().get('userId', '') == request.auth.uid);
       allow create: if isValidId(notificationId) && isAdmin()
         && isValidNotification(incoming())
         && incoming().createdAt == request.time;
       allow update: if isValidId(notificationId) && isValidNotification(incoming()) && (
-        isAdmin() || (
-          isVerified() && isOwner(existing().userId)
+        (isAdmin() && areImmutableFieldsUnchanged(['userId', 'createdAt'])) || (
+          isVerified() && isOwner(existing().get('userId', ''))
           && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
         )
       );
-      allow delete: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
+      allow delete: if isValidId(notificationId) && (isAdmin() || (resource != null && isVerified() && isOwner(existing().get('userId', ''))));
     }
 
-    // Audit logs (admin only)
+    // Audit logs (admin only, append-only)
     match /audit_logs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
+      allow get, list: if isAdmin();
       allow create: if isValidId(logId) && isAdmin()
         && isValidAuditLog(incoming())
         && incoming().actorUid == request.auth.uid
@@ -373,38 +562,103 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Admins registry (read-only by admins)
+    // Admins registry (read-only by owner/admins; writes server-only)
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
       allow list: if isAdmin();
       allow write: if false;
     }
 
-    // Verified official regulations & announcements (public read, admin-only write)
+    // Verified official regulations & announcements (public read ONLY for verified entries)
     match /official_regulations/{regId} {
-      allow get: if isValidId(regId);
-      allow list: if true;
-      allow write: if isValidId(regId) && isAdmin();
+      allow get: if isValidId(regId)
+        && (isAdmin() || (resource != null && existing().get('status', '') in ['Berlaku', 'Referensi Historis']));
+      allow list: if isAdmin() || existing().get('status', '') in ['Berlaku', 'Referensi Historis'];
+      allow create, update: if isValidId(regId) && isAdmin()
+        && isValidOfficialRegulation(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(regId) && isAdmin();
     }
 
     match /verified_announcements/{announcementId} {
-      allow get: if isValidId(announcementId);
-      allow list: if true;
-      allow write: if isValidId(announcementId) && isAdmin();
+      allow get: if isValidId(announcementId)
+        && (isAdmin() || (resource != null && existing().get('isOfficialConfirmed', false) == true));
+      allow list: if isAdmin() || existing().get('isOfficialConfirmed', false) == true;
+      allow create, update: if isValidId(announcementId) && isAdmin()
+        && isValidVerifiedAnnouncement(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(announcementId) && isAdmin();
     }
 
-    // Pipeline schedules & execution logs (admin only)
+    // Pipeline schedules & execution logs (admin only, validated)
     match /update_schedules/{scheduleId} {
-      allow get: if isValidId(scheduleId) && isAdmin();
-      allow list: if isAdmin();
-      allow write: if isValidId(scheduleId) && isAdmin();
+      allow get, list: if isAdmin();
+      allow create, update: if isValidId(scheduleId) && isAdmin()
+        && isValidUpdateSchedule(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(scheduleId) && isAdmin();
     }
 
     match /pipeline_logs/{logId} {
-      allow get: if isValidId(logId) && isAdmin();
-      allow list: if isAdmin();
-      allow create: if isValidId(logId) && isAdmin();
+      allow get, list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin()
+        && isValidPipelineLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // V6 Server-only collections (Firebase Admin SDK bypasses client rules; clients strictly denied)
+    match /question_answer_keys/{questionId} {
+      allow read, write: if false;
+    }
+    match /question_public_content/{questionId} {
+      allow read, write: if false;
+    }
+    match /question_versions/{versionId} {
+      allow read, write: if false;
+    }
+    match /exam_sessions/{sessionId} {
+      allow read, write: if false;
+      match /answers/{questionId} {
+        allow read, write: if false;
+      }
+    }
+    match /system_settings/{settingId} {
+      allow read, write: if false;
+    }
+    match /ai_cache/{cacheKey} {
+      allow read, write: if false;
+    }
+    match /ai_usage/{dateKey} {
+      allow read, write: if false;
+      match /users/{userKeyHash} {
+        allow read, write: if false;
+      }
+    }
+    match /ai_budget_reservations/{reservationId} {
+      allow read, write: if false;
+    }
+    match /official_sources/{sourceId} {
+      allow read, write: if false;
+    }
+    match /scheduled_jobs/{jobId} {
+      allow read, write: if false;
+    }
+    match /job_runs/{jobRunId} {
+      allow read, write: if false;
+    }
+    match /distributed_locks/{jobName} {
+      allow read, write: if false;
+    }
+    match /server_state/{docId} {
+      allow read, write: if false;
+    }
+    match /question_bank_versions/{versionId} {
+      allow read, write: if false;
+    }
+    match /scheduler_job_runs/{jobRunId} {
+      allow read, write: if false;
     }
   }
 }

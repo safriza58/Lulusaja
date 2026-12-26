@@ -34,7 +34,7 @@ interface AdminDashboardViewProps {
   onBatchPublishVerified?: () => void;
   onUpdateScoringConfig: (config: ExamScoringConfig) => void;
   onAddSubcategory: (categoryId: ExamCategory, name: string) => void;
-  onResolveReport: (reportId: string) => void;
+  onResolveReport: (reportId: string, status?: 'reviewed' | 'resolved' | 'rejected') => void;
   entitlement?: ResolvedEntitlement;
   ownerEmail?: string;
   previewMode?: PreviewPlanMode;
@@ -610,21 +610,44 @@ export function AdminDashboardView({
             <p className="p-8 text-center text-sm text-slate-500">Belum ada laporan soal dari peserta.</p>
           ) : (
             reports.map((r) => (
-              <div key={r.id} className="p-5 flex items-center justify-between gap-4">
-                <div>
+              <div key={r.id} className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="space-y-1 flex-1">
                   <p className="text-xs text-slate-500">
-                    Soal {r.questionId} · Pelapor: {r.userName} · Status: {r.status}
+                    Soal <span className="font-mono font-semibold">{r.questionId}</span> · Pelapor: {r.userName} · Status:{' '}
+                    <span className="font-semibold text-navy-900 dark:text-white">{r.status}</span>
+                    {r.studentNotified ? ' · Siswa dinotifikasi' : ''}
                   </p>
-                  <p className="text-sm text-navy-900 dark:text-white mt-0.5">{r.reason}</p>
+                  <p className="text-sm text-navy-900 dark:text-white">{r.reason}</p>
+                  {r.editorNote && (
+                    <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-1.5 mt-1">
+                      Catatan editor: {r.editorNote}
+                    </p>
+                  )}
                 </div>
-                {r.status !== 'resolved' && (
-                  <button
-                    type="button"
-                    onClick={() => onResolveReport(r.id)}
-                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white shrink-0"
-                  >
-                    Tandai Selesai
-                  </button>
+                {r.status !== 'resolved' && r.status !== 'rejected' && (
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onResolveReport(r.id, 'reviewed')}
+                      className="rounded-lg border border-blue-600 text-blue-700 dark:text-blue-300 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      Sedang Ditinjau
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResolveReport(r.id, 'resolved')}
+                      className="rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white"
+                    >
+                      Tandai Selesai
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResolveReport(r.id, 'rejected')}
+                      className="rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 px-3 py-1.5 text-xs font-semibold"
+                    >
+                      Tutup
+                    </button>
+                  </div>
                 )}
               </div>
             ))

@@ -28,7 +28,10 @@ interface PracticeViewProps {
   onToggleBookmark: (id: string) => void;
   onRecordAttempt: (question: Question, selectedKey: OptionKey, earnedScore: number, isCorrect: boolean) => void;
   onAskAiTutor: (question: Question, selectedKey?: OptionKey) => void;
-  onReportQuestion: (questionId: string, reason: string) => void;
+  onReportQuestion: (
+    questionId: string,
+    reason: string
+  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string } | void;
   initialCategory?: 'ALL' | ExamCategory;
   initialQuestionId?: string;
   initialPreset?: PracticePreset;
@@ -86,6 +89,8 @@ export function PracticeView({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
+  const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [reportError, setReportError] = useState('');
 
   const attemptedIds = useMemo(() => new Set(attempts.map((a) => a.questionId)), [attempts]);
 
@@ -180,16 +185,29 @@ export function PracticeView({
     }
   }
 
-  function handleSubmitReport(e: React.FormEvent) {
+  async function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
-    if (!current || reportReason.trim().length < 5) return;
-    onReportQuestion(current.id, reportReason.trim());
-    setReportReason('');
-    setReportSuccess(true);
-    setTimeout(() => {
-      setReportOpen(false);
-      setReportSuccess(false);
-    }, 1200);
+    if (!current || reportReason.trim().length < 5 || reportSubmitting) return;
+    setReportSubmitting(true);
+    setReportError('');
+    setReportSuccess(false);
+    try {
+      const outcome = await onReportQuestion(current.id, reportReason.trim());
+      if (outcome && outcome.ok === false) {
+        setReportError(outcome.error || 'Laporan gagal disimpan ke server. Silakan coba lagi.');
+        return;
+      }
+      setReportReason('');
+      setReportSuccess(true);
+      setTimeout(() => {
+        setReportOpen(false);
+        setReportSuccess(false);
+      }, 1400);
+    } catch (err) {
+      setReportError(err instanceof Error ? err.message : 'Laporan gagal disimpan ke server.');
+    } finally {
+      setReportSubmitting(false);
+    }
   }
 
   return (
@@ -512,23 +530,32 @@ export function PracticeView({
                   placeholder="Jelaskan singkat bagian yang perlu ditinjau..."
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                 />
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="submit"
-                    className="rounded-lg bg-navy-900 dark:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+                    disabled={reportSubmitting || reportReason.trim().length < 5}
+                    className="rounded-lg bg-navy-900 dark:bg-blue-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
                   >
-                    Kirim Laporan
+                    {reportSubmitting ? 'Menyimpan...' : 'Kirim Laporan'}
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReportOpen(false)}
+                    onClick={() => {
+                      setReportOpen(false);
+                      setReportError('');
+                    }}
                     className="text-xs text-slate-500 hover:underline"
                   >
                     Batal
                   </button>
                   {reportSuccess && (
                     <span className="text-xs font-semibold text-emerald-600">
-                      Laporan tersimpan untuk ditinjau editor.
+                      Laporan berhasil tersimpan di server untuk ditinjau editor.
+                    </span>
+                  )}
+                  {reportError && (
+                    <span role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">
+                      {reportError}
                     </span>
                   )}
                 </div>

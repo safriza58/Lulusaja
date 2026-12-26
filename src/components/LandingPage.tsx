@@ -157,10 +157,10 @@ export function LandingPage({
                 Platform Persiapan Mandiri CPNS & SKD
               </p>
               <h1 className="text-[clamp(2.25rem,3.6vw,3.15rem)] leading-[1.12] font-extrabold tracking-tight text-navy-900 dark:text-white mb-5">
-                Persiapkan Masa Depanmu, Raih Impian Menjadi ASN.
+                Belajar CPNS Lebih Terarah, dari Nol hingga Siap Ujian.
               </h1>
               <p className="text-base lg:text-lg leading-relaxed text-slate-600 dark:text-slate-300 max-w-xl mb-8">
-                Belajar lebih cerdas, pahami setiap kesalahan, dan tingkatkan peluangmu menghadapi seleksi CPNS dengan latihan soal dan simulasi CAT interaktif.
+                Belajar lebih cerdas, pahami setiap kesalahan, dan tingkatkan kesiapan menghadapi seleksi CPNS dengan latihan soal tervalidasi dan simulasi CAT interaktif.
               </p>
 
               <div className="flex flex-wrap items-center gap-3 mb-8">
@@ -169,7 +169,7 @@ export function LandingPage({
                   onClick={onStartLearning}
                   className="inline-flex items-center gap-2 rounded-lg bg-blue-700 hover:bg-blue-800 px-6 py-3 text-sm font-semibold text-white transition-colors whitespace-nowrap shrink-0"
                 >
-                  Mulai Belajar Gratis
+                  Tes Kemampuan Gratis
                   <ArrowRight className="h-4 w-4" />
                 </button>
                 <button

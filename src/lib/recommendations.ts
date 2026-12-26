@@ -12,6 +12,9 @@ export interface MasteryStat {
   category: ExamCategory;
   attempted: number;
   correct: number;
+  earnedScore: number;
+  maxScore: number;
+  metricLabel: 'Akurasi' | 'Penguasaan Skor';
   accuracyPercent: number;
   masteryLabel: MasteryLabel;
   recommendedDifficulty: DifficultyLevel;
@@ -45,32 +48,51 @@ export function computeMasteryStats(
   attempts: PracticeAttempt[],
   results: ExamResultSummary[]
 ): MasteryStat[] {
-  const buckets: Record<ExamCategory, { attempted: number; correct: number }> = {
-    TWK: { attempted: 0, correct: 0 },
-    TIU: { attempted: 0, correct: 0 },
-    TKP: { attempted: 0, correct: 0 },
+  const buckets: Record<
+    ExamCategory,
+    { attempted: number; correct: number; earnedScore: number; maxScore: number }
+  > = {
+    TWK: { attempted: 0, correct: 0, earnedScore: 0, maxScore: 0 },
+    TIU: { attempted: 0, correct: 0, earnedScore: 0, maxScore: 0 },
+    TKP: { attempted: 0, correct: 0, earnedScore: 0, maxScore: 0 },
   };
 
   for (const a of attempts) {
-    buckets[a.category].attempted += 1;
-    if (a.isCorrect) buckets[a.category].correct += 1;
+    const b = buckets[a.category];
+    b.attempted += 1;
+    b.earnedScore += Math.max(0, a.earnedScore);
+    b.maxScore += Math.max(1, a.maxScore || 5);
+    if (a.category === 'TKP' ? a.earnedScore >= 5 : a.isCorrect) b.correct += 1;
   }
 
   for (const r of results) {
     for (const q of r.reviewedQuestions) {
       if (q.isUnanswered) continue;
-      buckets[q.category].attempted += 1;
-      if (q.isCorrect) buckets[q.category].correct += 1;
+      const b = buckets[q.category];
+      b.attempted += 1;
+      b.earnedScore += Math.max(0, q.earnedScore);
+      b.maxScore += Math.max(1, q.maxQuestionScore || 5);
+      if (q.category === 'TKP' ? q.earnedScore >= 5 : q.isCorrect) b.correct += 1;
     }
   }
 
   return (['TWK', 'TIU', 'TKP'] as ExamCategory[]).map((category) => {
     const b = buckets[category];
-    const accuracyPercent = b.attempted > 0 ? Math.round((b.correct / b.attempted) * 100) : 0;
+    // TWK & TIU: accuracy = correct / attempted * 100
+    // TKP: mastery = total earned points / maximum possible points * 100 (never conflate 4 and 5)
+    const accuracyPercent =
+      b.attempted > 0
+        ? category === 'TKP'
+          ? Math.round((b.earnedScore / Math.max(1, b.maxScore)) * 100)
+          : Math.round((b.correct / b.attempted) * 100)
+        : 0;
     return {
       category,
       attempted: b.attempted,
       correct: b.correct,
+      earnedScore: b.earnedScore,
+      maxScore: b.maxScore,
+      metricLabel: category === 'TKP' ? 'Penguasaan Skor' : 'Akurasi',
       accuracyPercent,
       masteryLabel: getMasteryLabel(b.attempted, accuracyPercent),
       recommendedDifficulty: recommendDifficulty(accuracyPercent, b.attempted),
@@ -96,7 +118,17 @@ export function generateAdaptiveRecommendations(
     });
   }
 
-  const topicStats = new Map<string, { category: ExamCategory; subcategory: string; total: number; correct: number }>();
+  const topicStats = new Map<
+    string,
+    {
+      category: ExamCategory;
+      subcategory: string;
+      total: number;
+      correct: number;
+      earnedScore: number;
+      maxScore: number;
+    }
+  >();
   for (const a of attempts) {
     const key = `${a.category}::${a.subcategory}`;
     const entry = topicStats.get(key) ?? {
@@ -104,9 +136,13 @@ export function generateAdaptiveRecommendations(
       subcategory: a.subcategory,
       total: 0,
       correct: 0,
+      earnedScore: 0,
+      maxScore: 0,
     };
     entry.total += 1;
-    if (a.isCorrect) entry.correct += 1;
+    entry.earnedScore += Math.max(0, a.earnedScore);
+    entry.maxScore += Math.max(1, a.maxScore || 5);
+    if (a.category === 'TKP' ? a.earnedScore >= 5 : a.isCorrect) entry.correct += 1;
     topicStats.set(key, entry);
   }
   for (const r of results) {
@@ -118,24 +154,35 @@ export function generateAdaptiveRecommendations(
         subcategory: q.subcategory,
         total: 0,
         correct: 0,
+        earnedScore: 0,
+        maxScore: 0,
       };
       entry.total += 1;
-      if (q.isCorrect) entry.correct += 1;
+      entry.earnedScore += Math.max(0, q.earnedScore);
+      entry.maxScore += Math.max(1, q.maxQuestionScore || 5);
+      if (q.category === 'TKP' ? q.earnedScore >= 5 : q.isCorrect) entry.correct += 1;
       topicStats.set(key, entry);
     }
   }
 
   const weakest = Array.from(topicStats.values())
-    .map((t) => ({ ...t, pct: Math.round((t.correct / Math.max(1, t.total)) * 100) }))
+    .map((t) => ({
+      ...t,
+      pct:
+        t.category === 'TKP'
+          ? Math.round((t.earnedScore / Math.max(1, t.maxScore)) * 100)
+          : Math.round((t.correct / Math.max(1, t.total)) * 100),
+    }))
     .sort((a, b) => a.pct - b.pct)
     .slice(0, 2);
 
   for (const w of weakest) {
+    const label = w.category === 'TKP' ? 'Penguasaan skor TKP' : 'Akurasi';
     recs.push({
       title: `Perkuat ${w.category}: ${w.subcategory}`,
       category: w.category,
       subcategory: w.subcategory,
-      reason: `Akurasi tercatat ${w.pct}% dari ${w.total} percobaan. Disarankan latihan fokus bertahap.`,
+      reason: `${label} tercatat ${w.pct}% dari ${w.total} percobaan. Disarankan latihan fokus bertahap.`,
       actionType: 'practice',
       priority: w.pct < 60 ? 'Tinggi' : 'Sedang',
     });
