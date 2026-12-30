@@ -82,7 +82,7 @@ export function SubscriptionCheckoutView({
     })();
   }, [isGuest]);
 
-  async function handleCheckout(planId: 'PREMIUM' | 'PRO_AI') {
+  async function handleCheckout(planId: 'PREMIUM') {
     setMessage(null);
     if (isGuest) {
       onOpenAuth();
@@ -169,13 +169,13 @@ export function SubscriptionCheckoutView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
             Transparansi Harga · Verifikasi Manual Aman
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             Paket Langganan LulusAja
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Seluruh fitur inti belajar tetap gratis. Harga baru tidak mengubah paket pengguna yang sudah aktif.
           </p>
         </div>
@@ -208,16 +208,16 @@ export function SubscriptionCheckoutView({
                 Status: Owner Lifetime — Rp0 Permanen
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-                Akun {ownerEmail || 'pemilik utama'} memiliki akses penuh tanpa batas waktu ke seluruh fitur Gratis, Premium, Pro AI, dan manajemen. Tidak perlu membayar atau melewati checkout.
+                Akun {ownerEmail || 'pemilik utama'} memiliki akses penuh tanpa batas waktu ke seluruh fitur Gratis, Premium, bank soal lengkap, dan manajemen platform. Tidak perlu membayar atau melewati checkout.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onOpenAdmin}
-            className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap self-start sm:self-center"
+            className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white whitespace-nowrap self-start sm:self-center transition-colors"
           >
-            Kelola Pembayaran & Harga
+            Kelola Pembayaran &amp; Harga
           </button>
         </section>
       )}
@@ -244,10 +244,11 @@ export function SubscriptionCheckoutView({
         </div>
       )}
 
-      {/* Pricing Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      {/* Pricing Cards — Clean 2-Tier Architecture (Gratis vs Premium) */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
         {visiblePlans.map((plan) => {
           const isFree = plan.id === 'FREE';
+          const isPremium = plan.id === 'PREMIUM';
           const opt = isFree
             ? plan.options[0]
             : plan.options.find((o) => o.durationDays === (selectedDuration as BillingDurationDays)) || plan.options[0];
@@ -260,41 +261,51 @@ export function SubscriptionCheckoutView({
           return (
             <div
               key={plan.id}
-              className={`rounded-2xl border p-6 flex flex-col justify-between bg-white dark:bg-slate-900 ${
-                plan.id === 'PRO_AI'
-                  ? 'border-blue-600 dark:border-blue-500'
-                  : 'border-slate-200 dark:border-slate-800'
+              className={`rounded-2xl p-6 sm:p-7 flex flex-col justify-between ${
+                isPremium
+                  ? 'border-2 border-[#0F766E] dark:border-[#14B8A6] bg-[#0F172A] dark:bg-[#111E2D] text-white shadow-lg'
+                  : 'border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
               }`}
             >
               <div>
-                <p className="text-xs font-semibold text-blue-700 dark:text-blue-400">
-                  {plan.id === 'PRO_AI' ? 'Paling Lengkap' : plan.id === 'PREMIUM' ? 'Populer' : 'Akses Dasar'}
-                </p>
-                <h2 className="text-xl font-bold text-navy-900 dark:text-white mt-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className={`text-xs font-bold uppercase tracking-wider ${
+                    isPremium ? 'text-[#2DD4BF]' : 'text-[#0F766E] dark:text-[#2DD4BF]'
+                  }`}>
+                    {isPremium ? 'Paket Lengkap' : 'Akses Dasar'}
+                  </p>
+                  {isPremium && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#92400E]">
+                      <Crown className="h-3 w-3" />
+                      {plan.badgeText || 'REKOMENDASI'}
+                    </span>
+                  )}
+                </div>
+                <h2 className={`text-xl font-bold mt-1.5 ${isPremium ? 'text-white' : 'text-navy-900 dark:text-white'}`}>
                   {plan.name}
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                <p className={`text-xs mt-1 ${isPremium ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
                   {plan.tagline}
                 </p>
 
-                <div className="mt-5 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className={`mt-5 pb-5 border-b ${isPremium ? 'border-slate-700/80' : 'border-slate-100 dark:border-slate-800'}`}>
                   {hasPromo && (
                     <p className="text-xs text-slate-400 line-through tabular-nums">
                       {formatRupiah(opt.priceIdr)}
                     </p>
                   )}
-                  <p className="text-3xl font-bold tabular-nums text-navy-900 dark:text-white">
+                  <p className={`text-3xl font-bold tabular-nums ${isPremium ? 'text-white' : 'text-navy-900 dark:text-white'}`}>
                     {formatRupiah(displayPrice)}
-                    <span className="text-xs font-normal text-slate-500 ml-1.5">
+                    <span className={`text-xs font-normal ml-1.5 ${isPremium ? 'text-slate-300' : 'text-slate-500'}`}>
                       / {isFree ? 'permanen' : opt.label.toLowerCase()}
                     </span>
                   </p>
                 </div>
 
-                <ul className="mt-5 space-y-2.5 text-xs text-slate-700 dark:text-slate-300">
+                <ul className={`mt-5 space-y-2.5 text-xs ${isPremium ? 'text-slate-100' : 'text-slate-700 dark:text-slate-300'}`}>
                   {plan.benefits.map((b) => (
                     <li key={b} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <CheckCircle2 className={`h-4 w-4 shrink-0 mt-0.5 ${isPremium ? 'text-[#2DD4BF]' : 'text-emerald-600 dark:text-emerald-400'}`} />
                       <span>{b}</span>
                     </li>
                   ))}
@@ -310,8 +321,8 @@ export function SubscriptionCheckoutView({
                   <button
                     type="button"
                     disabled={busy || (!entitlement.isSuperAdmin && (!durableReady || (!qrisReady && !bankReady)))}
-                    onClick={() => handleCheckout(plan.id as 'PREMIUM' | 'PRO_AI')}
-                    className="w-full rounded-lg bg-blue-700 hover:bg-blue-800 disabled:bg-slate-300 dark:disabled:bg-slate-700 disabled:text-slate-500 dark:disabled:text-slate-400 px-4 py-2.5 text-xs font-semibold text-white transition-colors"
+                    onClick={() => handleCheckout('PREMIUM')}
+                    className="w-full rounded-xl bg-[#14B8A6] hover:bg-[#0D9488] disabled:bg-slate-600 dark:disabled:bg-slate-700 disabled:text-slate-300 dark:disabled:text-slate-400 px-4 py-3 text-xs font-bold text-[#042F2E] transition-colors"
                   >
                     {entitlement.isSuperAdmin
                       ? 'Sudah Aktif (Owner Lifetime)'
@@ -319,7 +330,7 @@ export function SubscriptionCheckoutView({
                         ? 'Menunggu Persistensi Server'
                         : !qrisReady && !bankReady
                           ? 'Metode Bayar Belum Dikonfigurasi'
-                          : `Pilih ${plan.name} (${opt.label})`}
+                          : `Pilih ${plan.name} (${opt.label}) — ${formatRupiah(displayPrice)}`}
                   </button>
                 )}
               </div>
@@ -329,11 +340,11 @@ export function SubscriptionCheckoutView({
       </section>
 
       {/* Payment Method Information (QRIS Merchant Safrizal & Bank Transfer) */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-4xl">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-navy-900 dark:text-white flex items-center gap-2">
-              <QrCode className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+              <QrCode className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
               QRIS Merchant: {paymentConfig.merchantName}
             </h3>
             <button
@@ -341,7 +352,7 @@ export function SubscriptionCheckoutView({
               onClick={() => setSelectedMethod('qris')}
               className={`text-xs font-semibold ${
                 selectedMethod === 'qris'
-                  ? 'text-blue-700 dark:text-blue-400 underline'
+                  ? 'text-[#0F766E] dark:text-[#2DD4BF] underline'
                   : 'text-slate-500'
               }`}
             >
@@ -362,7 +373,7 @@ export function SubscriptionCheckoutView({
             </div>
           ) : (
             <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed py-4">
-              Gambar QRIS asli merchant <strong>{paymentConfig.merchantName}</strong> belum diunggah. Untuk menjaga keamanan transaksi, LulusAja tidak pernah membuat kode QR tiruan. Pemilik dapat mengunggah file QRIS asli melalui menu <strong>Panel Admin → Pembayaran & Langganan</strong>.
+              Gambar QRIS asli merchant <strong>{paymentConfig.merchantName}</strong> belum diunggah. Untuk menjaga keamanan transaksi, LulusAja tidak pernah membuat kode QR tiruan. Pemilik dapat mengunggah file QRIS asli melalui menu <strong>Panel Admin → Pembayaran &amp; Langganan</strong>.
             </p>
           )}
         </div>
@@ -377,7 +388,7 @@ export function SubscriptionCheckoutView({
               onClick={() => setSelectedMethod('bank_transfer')}
               className={`text-xs font-semibold ${
                 selectedMethod === 'bank_transfer'
-                  ? 'text-blue-700 dark:text-blue-400 underline'
+                  ? 'text-[#0F766E] dark:text-[#2DD4BF] underline'
                   : 'text-slate-500'
               }`}
             >
@@ -404,14 +415,14 @@ export function SubscriptionCheckoutView({
 
       {/* Active Invoice Proof Upload */}
       {activeInvoice && (activeInvoice.status === 'Pending Payment' || activeInvoice.status === 'Rejected') && (
-        <section className="rounded-2xl border border-blue-300 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/25 p-6 space-y-3">
+        <section className="rounded-2xl border border-[#0F766E]/40 dark:border-[#2DD4BF]/40 bg-[#F0FDFA] dark:bg-[#0F766E]/15 p-6 space-y-3 max-w-4xl">
           <h3 className="text-base font-bold text-navy-900 dark:text-white">
             Unggah Bukti Pembayaran — {activeInvoice.invoiceNumber}
           </h3>
           <p className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
             Total tepat: <strong>{formatRupiah(activeInvoice.amountIdr)}</strong> · Paket {activeInvoice.planNameSnapshot} ({activeInvoice.durationDaysSnapshot} hari)
           </p>
-          <label className="inline-flex items-center gap-2 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white cursor-pointer">
+          <label className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white cursor-pointer transition-colors">
             <Upload className="h-3.5 w-3.5" />
             Pilih Bukti (PNG/JPG/WebP/PDF, maks 2 MB)
             <input
@@ -429,7 +440,7 @@ export function SubscriptionCheckoutView({
 
       {/* User Invoice History */}
       {invoices.length > 0 && (
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
+        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3 max-w-4xl">
           <h3 className="text-base font-bold text-navy-900 dark:text-white">
             Riwayat Invoice Saya
           </h3>
@@ -448,7 +459,7 @@ export function SubscriptionCheckoutView({
                   <button
                     type="button"
                     onClick={() => setActiveInvoice(inv)}
-                    className="text-blue-700 dark:text-blue-400 font-semibold hover:underline"
+                    className="text-[#0F766E] dark:text-[#2DD4BF] font-semibold hover:underline"
                   >
                     Unggah Bukti
                   </button>

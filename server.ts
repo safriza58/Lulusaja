@@ -189,25 +189,6 @@ async function recordPipelineLog(entry: Omit<ContentPipelineLog, 'id' | 'timesta
   });
 }
 
-// Simple per-client rate limiting for AI Tutor endpoint
-const aiRateBuckets = new Map<string, { count: number; resetAtMs: number }>();
-const AI_RATE_LIMIT_MAX = 20;
-const AI_RATE_WINDOW_MS = 60 * 1000;
-
-function checkAiRateLimit(key: string): { allowed: boolean; remaining: number } {
-  const now = Date.now();
-  const bucket = aiRateBuckets.get(key);
-  if (!bucket || now > bucket.resetAtMs) {
-    aiRateBuckets.set(key, { count: 1, resetAtMs: now + AI_RATE_WINDOW_MS });
-    return { allowed: true, remaining: AI_RATE_LIMIT_MAX - 1 };
-  }
-  if (bucket.count >= AI_RATE_LIMIT_MAX) {
-    return { allowed: false, remaining: 0 };
-  }
-  bucket.count += 1;
-  return { allowed: true, remaining: AI_RATE_LIMIT_MAX - bucket.count };
-}
-
 function getGeminiClient(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
@@ -310,33 +291,6 @@ const submitExamSchema = z.object({
   sessionId: z.string().min(1).max(128),
 });
 
-const aiTutorSchema = z.object({
-  message: z.string().min(2).max(2000),
-  actionType: z
-    .enum([
-      'chat',
-      'simpler',
-      'shortcut',
-      'why_wrong',
-      'another_example',
-      'similar_question',
-      'from_basics',
-      'study_plan',
-    ])
-    .default('chat'),
-  questionId: z.string().max(120).optional(),
-  selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']).optional(),
-  history: z
-    .array(
-      z.object({
-        role: z.enum(['user', 'assistant']),
-        text: z.string().max(2500),
-      })
-    )
-    .max(12)
-    .optional(),
-});
-
 async function startServer() {
   store = await createPersistentStore();
   const persistedBank = await store.getPublishedBank();
@@ -420,7 +374,7 @@ async function startServer() {
     const user = req.authUser!;
     const rawPreview = String(req.query.preview || 'NONE').toUpperCase() as PreviewPlanMode;
     const previewMode: PreviewPlanMode =
-      user.isSuperAdmin && (rawPreview === 'FREE' || rawPreview === 'PREMIUM' || rawPreview === 'PRO_AI')
+      user.isSuperAdmin && (rawPreview === 'FREE' || rawPreview === 'PREMIUM')
         ? rawPreview
         : 'NONE';
 
@@ -634,7 +588,7 @@ async function startServer() {
     });
   });
 
-  // Server-side advanced analytics endpoint (PREMIUM, PRO_AI, or OWNER_LIFETIME)
+  // Server-side advanced analytics endpoint (PREMIUM or OWNER_LIFETIME)
   app.get('/api/analytics/advanced', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const authz = authorizeFeature(req.authUser, 'advanced_analytics');
     if (!authz.allowed) {
@@ -715,7 +669,7 @@ async function startServer() {
   }
 
   async function resolveUserTierForQuota(authUser?: AuthenticatedRequest['authUser']): Promise<{
-    tier: 'FREE' | 'PREMIUM' | 'PRO_AI' | 'OWNER_LIFETIME';
+    tier: 'FREE' | 'PREMIUM' | 'OWNER_LIFETIME';
     subscriptionExpiresAt: string | null;
   }> {
     if (!authUser) {
@@ -730,7 +684,7 @@ async function startServer() {
     if (
       persistedEnt &&
       persistedEnt.status === 'active' &&
-      (persistedEnt.tier === 'PREMIUM' || persistedEnt.tier === 'PRO_AI')
+      persistedEnt.tier === 'PREMIUM'
     ) {
       const expMs = persistedEnt.expiresAt ? Date.parse(persistedEnt.expiresAt) : Infinity;
       if (Number.isNaN(expMs) || expMs > nowMs) {
@@ -742,7 +696,7 @@ async function startServer() {
     }
     // 2. Fallback to verified Firebase Auth custom claims
     const baseEnt = resolveRequestEntitlement(authUser);
-    if (baseEnt.tier === 'PRO_AI' || baseEnt.tier === 'PREMIUM') {
+    if (baseEnt.tier === 'PREMIUM') {
       return {
         tier: baseEnt.tier,
         subscriptionExpiresAt: authUser.subscriptionExpiresAt ?? null,
@@ -2020,11 +1974,11 @@ async function startServer() {
     ]);
     const isUnlimited = tierInfo.tier !== 'FREE';
 
-    // Strict full 110-question SKD simulation gate (Premium / Pro AI / Owner Lifetime only)
+    // Strict full 110-question SKD simulation gate (Premium / Owner Lifetime only)
     if (isFull110Package(pkg.id, pkg.questionCount) && !isUnlimited) {
       res.status(403).json({
         code: 'PREMIUM_REQUIRED',
-        error: 'Simulasi penuh 110 soal hanya tersedia untuk pengguna LulusAja Premium, Pro AI, atau Owner Lifetime.',
+        error: 'Simulasi penuh 110 soal hanya tersedia untuk pengguna LulusAja Premium atau Owner Lifetime.',
         requiredTier: 'PREMIUM',
       });
       return;
@@ -2399,255 +2353,6 @@ async function startServer() {
     res.json({ result: session.result, duplicateSubmission: false });
   });
 
-  app.post('/api/ai/tutor', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
-    // Enforce centralized Pro AI / Owner Lifetime authorization (never rely only on frontend paywall)
-    const authz = authorizeFeature(req.authUser, 'ai_tutor');
-    if (!authz.allowed) {
-      res.status(authz.statusCode).json({ error: authz.reason, requiredTier: 'PRO_AI' });
-      return;
-    }
-    const entitlement = authz.entitlement;
-
-    if (aiGovernanceConfig.emergencyDisabled) {
-      res.status(503).json({
-        error:
-          'Layanan AI Tutor sedang dinonaktifkan sementara melalui kontrol darurat biaya infrastruktur pemilik.',
-      });
-      return;
-    }
-
-    const clientKey = `uid:${req.authUser!.uid}`;
-    const rate = checkAiRateLimit(clientKey);
-    if (!rate.allowed) {
-      res.status(429).json({
-        error: 'Batas penggunaan AI Tutor sementara tercapai. Silakan tunggu satu menit lalu coba lagi.',
-      });
-      return;
-    }
-
-    // Owner bypasses subscription paywall, while still respecting configurable infrastructure budget & daily limit
-    const dailyCap = entitlement.isSuperAdmin ? aiGovernanceConfig.ownerDailyLimit : 40;
-    const dateKey = todayKeyServer();
-    const quotaCheck = await store.recordAiUsage({
-      dateKey,
-      userKey: clientKey,
-      userCountDelta: 1,
-      globalBudgetUsd: aiGovernanceConfig.globalDailyBudgetUsd,
-      userDailyCap: dailyCap,
-    });
-    if (!quotaCheck.allowed) {
-      res.status(429).json({
-        error:
-          quotaCheck.reason === 'GLOBAL_BUDGET'
-            ? `Batas anggaran harian AI global ($${aiGovernanceConfig.globalDailyBudgetUsd.toFixed(2)}) telah tercapai untuk melindungi biaya infrastruktur.`
-            : entitlement.isSuperAdmin
-              ? `Batas infrastruktur AI pemilik (${dailyCap} panggilan/hari) tercapai. Anda dapat menyesuaikannya di Kontrol Owner & AI.`
-              : `Kuota AI Tutor harian Anda (${dailyCap} pertanyaan/hari) telah tercapai. Coba lagi besok.`,
-      });
-      return;
-    }
-
-    const parsed = aiTutorSchema.safeParse(req.body);
-    if (!parsed.success) {
-      res.status(400).json({ error: 'Pertanyaan untuk AI Tutor tidak valid.' });
-      return;
-    }
-
-    const ai = getGeminiClient();
-    if (!ai) {
-      res.status(503).json({
-        error:
-          'Layanan AI Tutor Gemini belum dikonfigurasi pada server (GEMINI_API_KEY belum tersedia di Settings > Secrets).',
-      });
-      return;
-    }
-
-    const { message, actionType, questionId, selectedKey, history } = parsed.data;
-    const verifiedQuestion = questionId
-      ? publishedQuestionBank.find((q) => q.id === questionId)
-      : undefined;
-
-    let contextBlock = '';
-    if (verifiedQuestion) {
-      const optionsText = verifiedQuestion.options
-        .map(
-          (o) =>
-            `${o.key}. ${o.text} ${verifiedQuestion.category === 'TKP' ? `(Skor ${o.score})` : o.key === verifiedQuestion.correctKey ? '(Kunci Benar)' : ''}`
-        )
-        .join('\n');
-      contextBlock = [
-        'DATA SOAL TERVERIFIKASI (gunakan sebagai acuan utama, jangan ubah kunci jawaban):',
-        `Kategori: ${verifiedQuestion.category} — ${verifiedQuestion.subcategory} (${verifiedQuestion.difficulty})`,
-        `Soal: ${verifiedQuestion.prompt}`,
-        verifiedQuestion.latex ? `Rumus: ${verifiedQuestion.latex}` : '',
-        `Pilihan:\n${optionsText}`,
-        selectedKey ? `Pilihan siswa saat ini: ${selectedKey}` : '',
-        `Pembahasan terverifikasi: ${verifiedQuestion.detailedExplanation}`,
-        `Cara cepat: ${verifiedQuestion.quickTip}`,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    }
-
-    const actionHints: Record<string, string> = {
-      simpler: 'Jelaskan konsep ini dengan bahasa yang jauh lebih sederhana dan mudah dipahami pemula.',
-      shortcut: 'Berikan cara cepat, pola pikir ringkas, atau trik hitung cepat agar hemat waktu saat CAT.',
-      why_wrong: 'Jelaskan secara ramah dan spesifik mengapa pilihan siswa kurang tepat dan bandingkan dengan pilihan terbaik.',
-      another_example: 'Berikan satu contoh kasus lain yang masih sejenis beserta penyelesaiannya.',
-      similar_question: 'Buat 1 soal latihan baru yang serupa (cantumkan label [Soal Buatan AI - Belum Diverifikasi]) beserta pilihan A-E dan pembahasannya.',
-      from_basics: 'Ajari konsep materi ini secara runtut mulai dari dasar paling awal.',
-      study_plan: 'Susun rencana belajar CPNS SKD yang realistis, terstruktur per minggu, dan langsung bisa diterapkan.',
-      chat: 'Jawab pertanyaan edukasi CPNS siswa secara akurat, ramah, dan terstruktur.',
-    };
-
-    const systemInstruction = [
-      'Anda adalah Tutor AI LulusAja, asisten belajar CPNS/SKD berbahasa Indonesia yang ramah, sabar, akurat, dan terstruktur.',
-      'Gunakan Bahasa Indonesia yang natural dan mudah dibaca (gunakan poin-poin singkat bila membantu).',
-      'JANGAN pernah mengubah atau membantah kunci jawaban terverifikasi yang diberikan pada konteks.',
-      'Untuk soal TKP, jelaskan spektrum efektivitas skor 1 sampai 5 tanpa menghakimi pilihan skor rendah sebagai "salah total".',
-      'Jika membuat soal baru, selalu tandai di awal dengan "[Soal Buatan AI — Perlu Tinjauan Editor]".',
-      'Jangan mengklaim bahwa lulus ambang batas simulasi menjamin kelulusan seleksi CPNS resmi.',
-      `Fokus respons: ${actionHints[actionType] || actionHints.chat}`,
-    ].join('\n');
-
-    const conversationPrefix = (history || [])
-      .slice(-6)
-      .map((h) => `${h.role === 'user' ? 'Siswa' : 'Tutor'}: ${h.text}`)
-      .join('\n');
-
-    const inputPrompt = [
-      contextBlock,
-      conversationPrefix ? `RIWAYAT SINGKAT:\n${conversationPrefix}` : '',
-      `PERTANYAAN SISWA:\n${message}`,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-
-    // Request deduplication & response caching
-    const cacheKey = crypto
-      .createHash('sha256')
-      .update(`${aiGovernanceConfig.ownerModel}|${actionType}|${questionId || ''}|${selectedKey || ''}|${message.trim().toLowerCase()}`)
-      .digest('hex')
-      .slice(0, 24);
-
-    if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
-      const cached = await store.getAiCache(cacheKey);
-      if (cached && cached.expiresAtMs > Date.now()) {
-        await store.recordAiUsage({ dateKey, userKey: clientKey, cacheHitsDelta: 1 });
-        res.json({
-          reply: cached.reply,
-          cacheHit: true,
-          remainingQuota: rate.remaining,
-          groundedQuestionId: verifiedQuestion?.id || null,
-          isAiGeneratedQuestion: false,
-        });
-        return;
-      }
-    }
-
-    const existingInFlight = aiInFlight.get(cacheKey);
-    if (existingInFlight) {
-      await store.recordAiUsage({ dateKey, userKey: clientKey, dedupHitsDelta: 1 });
-      try {
-        const reply = await existingInFlight;
-        res.json({
-          reply,
-          deduplicated: true,
-          remainingQuota: rate.remaining,
-          groundedQuestionId: verifiedQuestion?.id || null,
-          isAiGeneratedQuestion: actionType === 'similar_question',
-        });
-        return;
-      } catch {
-        // Fall through to report failure
-      }
-    }
-
-    if (activeAiRequests >= aiGovernanceConfig.maxConcurrentRequests) {
-      res.status(429).json({
-        error: 'Server AI sedang memproses batas maksimum permintaan bersamaan. Silakan coba sesaat lagi.',
-      });
-      return;
-    }
-
-    activeAiRequests += 1;
-    const callPromise = (async () => {
-      const interaction = await ai.interactions.create({
-        model: aiGovernanceConfig.ownerModel,
-        input: inputPrompt,
-        system_instruction: systemInstruction,
-        generation_config: {
-          thinking_level: 'low',
-          max_output_tokens: aiGovernanceConfig.maxOutputTokens,
-        },
-        store: false,
-      });
-      const text = interaction.output_text?.trim();
-      if (!text) {
-        throw new Error('EMPTY_AI_RESPONSE');
-      }
-      const inTok = estimateTokens(systemInstruction + inputPrompt);
-      const outTok = estimateTokens(text);
-      await store.recordAiUsage({
-        dateKey,
-        userKey: clientKey,
-        callsDelta: 1,
-        inputTokensDelta: inTok,
-        outputTokensDelta: outTok,
-        costUsdDelta: estimateCostUsd(inTok, outTok),
-      });
-      if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
-        await store.setAiCache({
-          key: cacheKey,
-          reply: text,
-          model: aiGovernanceConfig.ownerModel,
-          createdAtMs: Date.now(),
-          expiresAtMs: Date.now() + 30 * 60 * 1000,
-        });
-      }
-      return text;
-    })();
-    aiInFlight.set(cacheKey, callPromise);
-
-    try {
-      const reply = await callPromise;
-      res.json({
-        reply,
-        cacheHit: false,
-        remainingQuota: rate.remaining,
-        groundedQuestionId: verifiedQuestion?.id || null,
-        isAiGeneratedQuestion: actionType === 'similar_question',
-      });
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : 'Gagal menghubungi layanan AI.';
-      console.error('Gemini Tutor API Error:', errMsg);
-      if (errMsg === 'EMPTY_AI_RESPONSE') {
-        res.status(502).json({
-          error: 'Tutor AI tidak mengembalikan teks jawaban. Silakan ulangi pertanyaan.',
-        });
-        return;
-      }
-      if (errMsg.includes('API_KEY_INVALID') || errMsg.includes('PERMISSION_DENIED')) {
-        res.status(403).json({
-          error: 'Kunci API Gemini tidak valid atau belum aktif. Periksa pengaturan di panel Settings > Secrets.',
-        });
-        return;
-      }
-      if (errMsg.includes('RESOURCE_EXHAUSTED') || errMsg.includes('429')) {
-        res.status(429).json({
-          error: 'Kuota API Gemini sedang penuh. Silakan coba kembali beberapa saat lagi.',
-        });
-        return;
-      }
-      res.status(500).json({
-        error: 'Terjadi kendala saat menghubungi AI Tutor. Silakan coba beberapa saat lagi.',
-      });
-    } finally {
-      activeAiRequests = Math.max(0, activeAiRequests - 1);
-      aiInFlight.delete(cacheKey);
-    }
-  });
-
   // Transparent Midtrans payment gateway status (never simulates fake successful payments)
   app.get('/api/payments/midtrans/status', (_req: Request, res: Response) => {
     const serverKeyConfigured = Boolean(
@@ -2761,7 +2466,7 @@ async function startServer() {
   const plansUpdateSchema = z.object({
     plans: z.array(
       z.object({
-        id: z.enum(['FREE', 'PREMIUM', 'PRO_AI', 'SUPER_ADMIN']),
+        id: z.enum(['FREE', 'PREMIUM', 'SUPER_ADMIN']),
         name: z.string().min(2).max(60),
         tagline: z.string().min(2).max(160),
         description: z.string().min(2).max(400),
@@ -2772,7 +2477,7 @@ async function startServer() {
         benefits: z.array(z.string().min(2).max(200)).min(1).max(20),
         options: z.array(planOptionSchema).min(1).max(4),
       })
-    ).min(1).max(4),
+    ).min(1).max(3),
   });
 
   app.post('/api/admin/plans', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
@@ -2953,7 +2658,7 @@ async function startServer() {
     const schema = z.object({
       userId: z.string().min(2).max(128),
       userEmail: z.string().email().max(160),
-      tier: z.enum(['FREE', 'PREMIUM', 'PRO_AI']),
+      tier: z.enum(['FREE', 'PREMIUM']),
       durationDays: z.number().int().min(0).max(3650).default(30),
     });
     const parsed = schema.safeParse(req.body);
@@ -2980,7 +2685,7 @@ async function startServer() {
     const manualInvId = `manual-admin-${Date.now()}`;
     const record: UserSubscriptionEntitlement = {
       userId: parsed.data.userId.trim(),
-      tier: parsed.data.tier === 'PRO_AI' ? 'PRO_AI' : 'PREMIUM',
+      tier: 'PREMIUM',
       invoiceId: manualInvId,
       invoiceNumber: `MANUAL-${Date.now()}`,
       startsAt: now.toISOString(),
@@ -3086,7 +2791,7 @@ async function startServer() {
   );
 
   const createInvoiceSchema = z.object({
-    planId: z.enum(['PREMIUM', 'PRO_AI']),
+    planId: z.enum(['PREMIUM']),
     durationDays: z.union([z.literal(30), z.literal(90), z.literal(365)]),
     paymentMethod: z.enum(['qris', 'bank_transfer']),
     userName: z.string().min(1).max(80).optional(),

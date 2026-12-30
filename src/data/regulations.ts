@@ -58,12 +58,143 @@ export const OFFICIAL_REGULATIONS: OfficialRegulation[] = [
   },
 ];
 
-export const OFFICIAL_PORTAL_SOURCES = [
-  { name: 'BKN (Badan Kepegawaian Negara)', url: 'https://www.bkn.go.id/' },
-  { name: 'JDIH Kementerian PANRB', url: 'https://jdih.menpan.go.id/' },
-  { name: 'Portal Kementerian PANRB', url: 'https://www.menpan.go.id/' },
-  { name: 'SSCASN BKN', url: 'https://sscasn.bkn.go.id/' },
-  { name: 'CAT BKN', url: 'https://cat.bkn.go.id/' },
+export interface OfficialPortalSource {
+  id: string;
+  name: string;
+  agency: string;
+  url: string;
+  category: 'Pendaftaran & Formasi' | 'Jadwal & Pengumuman' | 'Ujian & Sertifikat' | 'Regulasi' | 'Helpdesk & Pengaduan';
+  checkFor: string;
+  verifiedAt: string;
+}
+
+export const OFFICIAL_PORTAL_SOURCES: OfficialPortalSource[] = [
+  {
+    id: 'sscasn-main',
+    name: 'Portal Pendaftaran SSCASN BKN',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://sscasn.bkn.go.id/',
+    category: 'Pendaftaran & Formasi',
+    checkFor: 'Cek pembukaan pendaftaran CPNS/CASN resmi, buat akun pelamar, cetak kartu ujian, dan hasil seleksi.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'sscasn-formasi',
+    name: 'Cek Formasi & Instansi CPNS (SSCASN)',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://sscasn.bkn.go.id/daftar-formasi/',
+    category: 'Pendaftaran & Formasi',
+    checkFor: 'Cari daftar formasi resmi berdasarkan instansi pusat/daerah, jabatan, dan kualifikasi pendidikan.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'sscasn-panduan',
+    name: 'Buku Petunjuk Pendaftaran SSCASN',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://sscasn.bkn.go.id/buku-petunjuk/',
+    category: 'Pendaftaran & Formasi',
+    checkFor: 'Panduan resmi alur registrasi akun, verifikasi NIK/KK, unggah dokumen, dan tata cara melamar.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'bkn-pengumuman',
+    name: 'Pengumuman Jadwal & Pembukaan CPNS (BKN)',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://www.bkn.go.id/category/publikasi/pengumuman/',
+    category: 'Jadwal & Pengumuman',
+    checkFor: 'Cek pengumuman resmi kapan CPNS dibuka, jadwal tahapan seleksi nasional, dan surat perpanjangan.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'bkn-home',
+    name: 'Portal Utama BKN RI',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://www.bkn.go.id/',
+    category: 'Jadwal & Pengumuman',
+    checkFor: 'Siaran pers, informasi resmi kepala BKN, statistik ASN, dan pengumuman kepegawaian nasional.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'menpan-home',
+    name: 'Portal Resmi Kementerian PAN-RB',
+    agency: 'Kementerian PANRB RI',
+    url: 'https://www.menpan.go.id/',
+    category: 'Jadwal & Pengumuman',
+    checkFor: 'Cek penetapan total kebutuhan formasi nasional, kebijakan pengadaan CASN, dan info resmi pembukaan.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'cat-bkn',
+    name: 'Portal & Simulasi Resmi CAT BKN',
+    agency: 'PPSR BKN RI',
+    url: 'https://cat.bkn.go.id/',
+    category: 'Ujian & Sertifikat',
+    checkFor: 'Jadwal fasilitasi pelaksanaan CAT nasional dan akses simulasi resmi CAT milik BKN.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'sertificat-bkn',
+    name: 'Unduh & Cek Sertifikat SKD CAT BKN',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://sertificat.bkn.go.id/',
+    category: 'Ujian & Sertifikat',
+    checkFor: 'Cek keaslian skor resmi SKD dan unduh sertifikat nilai CAT BKN menggunakan NIK & nomor peserta.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'jdih-menpan',
+    name: 'JDIH Kementerian PAN-RB',
+    agency: 'Kementerian PANRB RI',
+    url: 'https://jdih.menpan.go.id/',
+    category: 'Regulasi',
+    checkFor: 'Cek naskah hukum KepmenPANRB/PermenPANRB terkait mekanisme seleksi & Nilai Ambang Batas SKD/SKB.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'jdih-bkn',
+    name: 'JDIH BKN RI',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://jdih.bkn.go.id/',
+    category: 'Regulasi',
+    checkFor: 'Basis data peraturan kepegawaian resmi, Peraturan BKN, dan dokumen hukum manajemen ASN.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'bkn-regulasi',
+    name: 'Arsip Regulasi & Surat Jadwal BKN',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://www.bkn.go.id/regulasi/',
+    category: 'Regulasi',
+    checkFor: 'Surat edaran resmi Kepala BKN & Deputi mengenai jadwal penyesuaian pengadaan CASN.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'helpdesk-sscasn',
+    name: 'Helpdesk Resmi SSCASN BKN',
+    agency: 'Badan Kepegawaian Negara',
+    url: 'https://helpdesk-sscasn.bkn.go.id/',
+    category: 'Helpdesk & Pengaduan',
+    checkFor: 'Bantuan kendala akun SSCASN, lupa password, reset MFA, verifikasi perguruan tinggi/prodi, & tiket aduan.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'support-siasn',
+    name: 'Helpdesk SIASN & SP4N-LAPOR! Nasional',
+    agency: 'BKN & KemenPANRB',
+    url: 'https://support-siasn.bkn.go.id/',
+    category: 'Helpdesk & Pengaduan',
+    checkFor: 'Konsultasi teknis kendala pelaksanaan seleksi CPNS dan kanal pengaduan resmi pemerintah.',
+    verifiedAt: '2026-12-30',
+  },
+  {
+    id: 'lapor-go-id',
+    name: 'SP4N-LAPOR! Pengaduan Layanan Publik',
+    agency: 'Pemerintah RI (KemenPANRB)',
+    url: 'https://www.lapor.go.id/',
+    category: 'Helpdesk & Pengaduan',
+    checkFor: 'Kanal resmi aspirasi & pengaduan masyarakat untuk pelaksanaan seleksi CASN/CPNS di instansi.',
+    verifiedAt: '2026-12-30',
+  },
 ];
 
 export const CURRICULUM_VERSIONS: {

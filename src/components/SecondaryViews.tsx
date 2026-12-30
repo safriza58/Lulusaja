@@ -110,9 +110,9 @@ export function QuestionBankView({
               <div key={q.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-                    <span className="font-semibold text-blue-700 dark:text-blue-400">{q.category}</span> · {q.subcategory} · {q.difficulty} · {q.status}
+                    <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">{q.category}</span> · {q.subcategory} · {q.difficulty} · {q.status}
                   </p>
-                  <p className="text-sm font-medium text-navy-900 dark:text-white line-clamp-2">
+                  <p className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] line-clamp-2">
                     {q.prompt}
                   </p>
                 </div>
@@ -132,7 +132,7 @@ export function QuestionBankView({
                   <button
                     type="button"
                     onClick={() => onOpenPractice(q.id)}
-                    className="rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-2 text-xs font-semibold text-white"
+                    className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-2 text-xs font-semibold text-white"
                   >
                     Kerjakan
                   </button>
@@ -166,8 +166,8 @@ export function TryoutsView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white">Tryout Nasional & Paket Ujian</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">Tryout Nasional & Paket Ujian</h1>
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Pilih paket tryout gratis, harian, spesialis kategori, atau format referensi SKD lengkap.
           </p>
         </div>
@@ -184,8 +184,8 @@ export function TryoutsView({
               onClick={() => setFilter(t.id)}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
                 filter === t.id
-                  ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               {t.label}
@@ -204,7 +204,7 @@ export function TryoutsView({
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">
                 {pkg.type} · {pkg.categoryFocus} · {pkg.scheduleLabel}
               </p>
-              <h2 className="text-lg font-bold text-navy-900 dark:text-white mb-2">{pkg.title}</h2>
+              <h2 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-2">{pkg.title}</h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 mb-4 leading-relaxed">
                 {pkg.description}
               </p>
@@ -219,7 +219,7 @@ export function TryoutsView({
               <button
                 type="button"
                 onClick={() => onStartPackage(pkg.id)}
-                className="rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white"
+                className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
               >
                 Ikuti Tryout
               </button>
@@ -249,8 +249,8 @@ export function AnalyticsView({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-navy-900 dark:text-white">Statistik Belajar & Analitik</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+        <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">Statistik Belajar & Analitik</h1>
+        <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
           Rekomendasi adaptif dihitung transparan dari riwayat pengerjaan dan akurasi nyatamu.
         </p>
       </div>
@@ -258,32 +258,32 @@ export function AnalyticsView({
       {insights && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500">Estimasi Kesiapan</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-navy-900 dark:text-white mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Estimasi Kesiapan</p>
+            <p className="text-2xl font-bold font-mono tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-1">
               {insights.readinessScorePercent > 0 ? `${insights.readinessScorePercent}%` : '—'}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">{insights.readinessLabel}</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{insights.readinessLabel}</p>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500">Rata-rata Waktu Jawab</p>
-            <p className="text-2xl font-bold font-mono tabular-nums text-navy-900 dark:text-white mt-1">
+            <p className="text-xs text-slate-500 dark:text-slate-400">Rata-rata Waktu Jawab</p>
+            <p className="text-2xl font-bold font-mono tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-1">
               {insights.averageResponseSeconds !== null ? `${insights.averageResponseSeconds} dtk` : '—'}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">Dari simulasi CAT tersimpan</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Dari simulasi CAT tersimpan (target &le; 54 dtk)</p>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500">Kesalahan Berulang</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Kesalahan Berulang</p>
             <p className="text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400 mt-1">
               {insights.repeatedMistakeCount}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">Perlu fokus penguatan</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">Perlu fokus penguatan</p>
           </div>
           <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <p className="text-xs text-slate-500">Konsistensi 7 Hari</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">Konsistensi 7 Hari</p>
             <p className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-1">
               {insights.activeDaysLast7}/7 <span className="text-xs font-normal text-slate-400">hari</span>
             </p>
-            <p className="text-[11px] text-slate-500 mt-1">{insights.consistencyLabel}</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{insights.consistencyLabel}</p>
           </div>
         </div>
       )}
@@ -296,30 +296,30 @@ export function AnalyticsView({
           <p className="text-slate-700 dark:text-slate-200">
             <strong>Rekomendasi Mingguan:</strong> {insights.weeklyRecommendation}
           </p>
-          <p className="text-[11px] text-slate-500 pt-1">{insights.readinessDisclaimer}</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">{insights.readinessDisclaimer}</p>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
-          <h2 className="text-base font-bold text-navy-900 dark:text-white mb-4">
+          <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-4">
             Akurasi per Kategori (%)
           </h2>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={mastery}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" opacity={0.4} />
-                <XAxis dataKey="category" />
-                <YAxis domain={[0, 100]} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#94A3B8" opacity={0.25} />
+                <XAxis dataKey="category" tick={{ fill: '#94A3B8', fontSize: 12 }} />
+                <YAxis domain={[0, 100]} tick={{ fill: '#94A3B8', fontSize: 12 }} />
                 <Tooltip />
-                <Bar dataKey="accuracyPercent" name="Akurasi (%)" fill="#1d4ed8" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="accuracyPercent" name="Akurasi (%)" fill="#0F766E" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
-          <h2 className="text-base font-bold text-navy-900 dark:text-white">
+          <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
             Level Adaptif yang Disarankan
           </h2>
           {mastery.map((m) => (
@@ -328,13 +328,13 @@ export function AnalyticsView({
               className="rounded-xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between"
             >
               <div>
-                <p className="font-bold text-navy-900 dark:text-white">{m.category}</p>
-                <p className="text-xs text-slate-500">
+                <p className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">{m.category}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {m.correct} tepat dari {m.attempted} soal
                 </p>
               </div>
               <div className="text-right">
-                <p className="text-sm font-bold text-blue-700 dark:text-blue-400">
+                <p className="text-sm font-bold text-[#0F766E] dark:text-[#2DD4BF]">
                   {m.recommendedDifficulty}
                 </p>
                 <p className="text-xs font-mono tabular-nums text-slate-500">{m.accuracyPercent}%</p>
@@ -388,7 +388,7 @@ export function HistoryView({
           <button
             type="button"
             onClick={onStartCat}
-            className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white"
+            className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-5 py-2.5 text-sm font-semibold text-white"
           >
             Mulai Simulasi CAT
           </button>
@@ -411,7 +411,7 @@ export function HistoryView({
               {results.map((r) => (
                 <tr key={r.resultId}>
                   <td className="px-5 py-3.5">
-                    <p className="font-semibold text-navy-900 dark:text-white">{r.packageTitle}</p>
+                    <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{r.packageTitle}</p>
                     <p className="text-xs text-slate-500">
                       {new Date(r.completedAt).toLocaleDateString('id-ID')} · {formatDurationMMSS(r.timeTakenSeconds)}
                     </p>
@@ -429,7 +429,7 @@ export function HistoryView({
                     <button
                       type="button"
                       onClick={() => onOpenReview(r)}
-                      className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+                      className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
                     >
                       Pembahasan
                     </button>
@@ -578,13 +578,13 @@ export function BookmarksView({
                 <p className="text-xs text-slate-500 mb-1">
                   {q.category} · {q.subcategory} · {q.difficulty}
                 </p>
-                <p className="text-sm font-medium text-navy-900 dark:text-white line-clamp-2">{q.prompt}</p>
+                <p className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] line-clamp-2">{q.prompt}</p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => onOpenPractice(q.id)}
-                  className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white"
+                  className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-2 text-xs font-semibold text-white"
                 >
                   Buka
                 </button>
@@ -634,10 +634,10 @@ export function PricingView({
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-navy-900 dark:text-white">
+            <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Status Akses Pemilik LulusAja
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
               Akun Anda memiliki akses penuh permanen tanpa memerlukan pembayaran atau langganan.
             </p>
           </div>
@@ -645,9 +645,9 @@ export function PricingView({
             <button
               type="button"
               onClick={onOpenAdmin}
-              className="rounded-lg bg-navy-900 hover:bg-blue-900 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white whitespace-nowrap"
             >
-              Kelola Kontrol Admin & AI
+              Kelola Kontrol Admin &amp; Owner
             </button>
           )}
         </div>
@@ -662,22 +662,15 @@ export function PricingView({
       price: 'Rp0',
       period: 'Selamanya',
       desc: 'Mulai membangun kebiasaan belajar terstruktur.',
-      features: ['Latihan soal inti TWK, TIU, TKP', 'Modul fondasi SKD', 'Simulasi CAT kilat & harian', 'Buku Kesalahan dasar'],
+      features: ['Maksimal 10 soal latihan per hari', 'Modul fondasi SKD', 'Simulasi CAT kilat & harian', 'Buku Kesalahan dasar'],
     },
     {
       name: 'Premium',
       price: 'Rp49.000',
       period: '/ bulan',
-      desc: 'Persiapan intensif dengan bank soal dan tryout lengkap.',
-      features: ['Bank soal terverifikasi penuh', 'Semua paket tryout mingguan & bulanan', 'Analitik kelemahan per submateri', 'Rekomendasi adaptif otomatis'],
+      desc: 'Persiapan intensif dengan bank soal lengkap, simulasi 110 soal, dan analitik mendalam.',
+      features: ['Latihan soal harian tanpa batas', 'Bank soal & tryout lengkap 110 soal', 'Analitik kelemahan & pace waktu per submateri', 'Buku Kesalahan & rekomendasi belajar personal'],
       highlight: true,
-    },
-    {
-      name: 'Pro AI',
-      price: 'Rp89.000',
-      period: '/ bulan',
-      desc: 'Didampingi AI Tutor Gemini dengan kuota penggunaan terukur.',
-      features: ['Seluruh manfaat paket Premium', 'AI Tutor interaktif berbasis konteks soal', 'Pembuatan rencana belajar personal', 'Latihan soal serupa berlabel AI'],
     },
   ];
 
@@ -689,16 +682,16 @@ export function PricingView({
           Paket Langganan
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-          Transparansi fitur dan status koneksi gerbang pembayaran Midtrans.
+          Pilih antara akses Gratis atau Premium untuk persiapan SKD menyeluruh.
         </p>
       </div>
 
       {status && (
         <div className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-4 flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300">
-          <Info className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+          <Info className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
           <div>
             <p className="font-semibold text-navy-900 dark:text-white mb-0.5">
-              Status Pembayaran Midtrans: {status.configured ? `Aktif (${status.mode})` : 'Menunggu Konfigurasi Kredensial'}
+              Status Pembayaran: {status.configured ? `Aktif (${status.mode})` : 'Menunggu Konfigurasi Kredensial'}
             </p>
             <p>{status.message}</p>
             <p className="mt-1 text-slate-500">
@@ -708,12 +701,12 @@ export function PricingView({
         </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl">
         {plans.map((p) => (
           <div
             key={p.name}
             className={`rounded-2xl border bg-white dark:bg-slate-900 p-6 flex flex-col justify-between ${
-              p.highlight ? 'border-2 border-blue-700 dark:border-blue-500' : 'border-slate-200 dark:border-slate-800'
+              p.highlight ? 'border-2 border-[#0F766E] dark:border-[#2DD4BF]' : 'border-slate-200 dark:border-slate-800'
             }`}
           >
             <div>
@@ -737,14 +730,14 @@ export function PricingView({
               className={`mt-6 w-full rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors ${
                 p.name === 'Gratis'
                   ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                  : 'bg-blue-700 text-white disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500'
+                  : 'bg-[#0F766E] hover:bg-[#115E59] text-white disabled:bg-slate-300 dark:disabled:bg-slate-800 disabled:text-slate-500'
               }`}
             >
               {p.name === 'Gratis'
                 ? 'Paket Aktif Saat Ini'
                 : status?.configured
-                  ? 'Pilih Paket'
-                  : 'Aktifkan Midtrans untuk Pembayaran'}
+                  ? 'Pilih Paket Premium'
+                  : 'Menunggu Konfigurasi Pembayaran'}
             </button>
           </div>
         ))}
@@ -894,7 +887,7 @@ export function SettingsView({
             type="checkbox"
             checked={leaderboardOptIn}
             onChange={(e) => setLeaderboardOptIn(e.target.checked)}
-            className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-700"
+            className="mt-1 h-4 w-4 rounded border-slate-300 accent-[#0F766E] text-[#0F766E]"
           />
           <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
             <strong>Tampilkan di Peringkat Publik:</strong> Hanya nama tampilan, kota/provinsi, dan skor simulasi yang terlihat publik. Alamat email dan data sensitif tidak pernah dibagikan.
@@ -911,7 +904,7 @@ export function SettingsView({
           </button>
           <button
             type="submit"
-            className="rounded-lg bg-blue-700 hover:bg-blue-800 px-5 py-2 text-sm font-semibold text-white"
+            className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-5 py-2 text-sm font-semibold text-white"
           >
             Simpan Pengaturan
           </button>
@@ -923,7 +916,7 @@ export function SettingsView({
 
       {notificationPrefs && onUpdateNotificationPrefs && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-3">
-          <h2 className="text-sm font-bold text-navy-900 dark:text-white">
+          <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
             Preferensi Notifikasi
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -953,7 +946,7 @@ export function SettingsView({
                       [item.key]: e.target.checked,
                     })
                   }
-                  className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                  className="h-4 w-4 rounded border-slate-300 accent-[#0F766E] text-[#0F766E]"
                 />
                 <span className="text-slate-700 dark:text-slate-200">{item.label}</span>
               </label>
@@ -965,7 +958,7 @@ export function SettingsView({
       {onOpenOnboarding && (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-sm font-bold text-navy-900 dark:text-white">
+            <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Preferensi Awal & Tes Diagnostik
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -975,7 +968,7 @@ export function SettingsView({
           <button
             type="button"
             onClick={onOpenOnboarding}
-            className="rounded-lg border border-blue-700 text-blue-700 dark:text-blue-400 hover:bg-blue-700 hover:text-white px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+            className="rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] hover:bg-[#0F766E] hover:text-white px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
           >
             Ubah Rencana Belajar
           </button>

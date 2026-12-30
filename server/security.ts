@@ -128,7 +128,7 @@ export async function verifyBearerIdToken(token: string): Promise<VerifiedAuthUs
     const firebaseMeta = (decoded.firebase || {}) as { sign_in_provider?: string };
     const claimTier = decoded.subscriptionTier;
     const subscriptionTier: Exclude<SubscriptionTier, 'OWNER_LIFETIME'> =
-      claimTier === 'PRO_AI' || claimTier === 'PREMIUM' ? claimTier : 'FREE';
+      claimTier === 'PREMIUM' ? 'PREMIUM' : 'FREE';
     const subscriptionExpiresAt =
       typeof decoded.subscriptionExpiresAt === 'string'
         ? decoded.subscriptionExpiresAt

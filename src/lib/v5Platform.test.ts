@@ -25,21 +25,17 @@ test('V5 default subscription plans match exact configurable IDR tiers', () => {
   const prem30 = computeEffectivePlanPrice(plans, 'PREMIUM', 30);
   const prem90 = computeEffectivePlanPrice(plans, 'PREMIUM', 90);
   const prem365 = computeEffectivePlanPrice(plans, 'PREMIUM', 365);
-  const pro30 = computeEffectivePlanPrice(plans, 'PRO_AI', 30);
-  const pro90 = computeEffectivePlanPrice(plans, 'PRO_AI', 90);
-  const pro365 = computeEffectivePlanPrice(plans, 'PRO_AI', 365);
 
   assert.equal(prem30?.amountIdr, 49000);
   assert.equal(prem90?.amountIdr, 119000);
   assert.equal(prem365?.amountIdr, 349000);
-  assert.equal(pro30?.amountIdr, 89000);
-  assert.equal(pro90?.amountIdr, 219000);
-  assert.equal(pro365?.amountIdr, 599000);
+  assert.equal(plans.some((p) => (p.id as string) === 'PRO_AI'), false);
 
   const free = plans.find((p) => p.id === 'FREE');
   assert.equal(free?.dailyQuestionLimit, 10);
   const prem = plans.find((p) => p.id === 'PREMIUM');
   assert.equal(prem?.badgeText, 'REKOMENDASI');
+  assert.equal(prem?.dailyAiLimit, 0);
 
   const owner = plans.find((p) => p.id === 'SUPER_ADMIN');
   assert.equal(owner?.options[0]?.priceIdr, 0);

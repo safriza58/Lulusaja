@@ -171,7 +171,7 @@ export function FiguralCellSvg({
       width={size}
       height={size}
       viewBox="0 0 64 64"
-      className={`text-blue-700 dark:text-blue-400 shrink-0 ${className}`}
+      className={`text-[#0F766E] dark:text-[#2DD4BF] shrink-0 ${className}`}
       aria-label={`${cell.count} ${cell.shape} ${cell.fill} rotasi ${cell.rotation} derajat`}
     >
       <defs>
@@ -234,7 +234,7 @@ export function QuestionDiagram({
                 <FiguralCellSvg cell={cell} size={64} idSuffix={`m-${idx}`} className="w-full h-full" />
               </div>
             ))}
-            <div className="aspect-square rounded-lg border-2 border-dashed border-blue-500 bg-blue-50/60 dark:bg-blue-950/30 flex items-center justify-center text-2xl font-bold text-blue-700 dark:text-blue-400">
+            <div className="aspect-square rounded-lg border-2 border-dashed border-[#0F766E] dark:border-[#2DD4BF] bg-[#F0FDFA] dark:bg-[#0F766E]/20 flex items-center justify-center text-2xl font-bold text-[#0F766E] dark:text-[#2DD4BF]">
               ?
             </div>
           </div>
@@ -259,7 +259,7 @@ export function QuestionDiagram({
                 )}
               </div>
             ))}
-            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg border-2 border-dashed border-blue-500 bg-blue-50/60 dark:bg-blue-950/30 flex items-center justify-center text-2xl font-bold text-blue-700 dark:text-blue-400">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg border-2 border-dashed border-[#0F766E] dark:border-[#2DD4BF] bg-[#F0FDFA] dark:bg-[#0F766E]/20 flex items-center justify-center text-2xl font-bold text-[#0F766E] dark:text-[#2DD4BF]">
               ?
             </div>
           </div>
@@ -278,7 +278,7 @@ export function QuestionDiagram({
               let cls = 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900';
               if (isRight) cls = 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 ring-1 ring-emerald-500';
               else if (isWrong) cls = 'border-red-500 bg-red-50 dark:bg-red-950/50 ring-1 ring-red-400';
-              else if (isSelected) cls = 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 ring-1 ring-blue-500';
+              else if (isSelected) cls = 'border-[#0F766E] bg-[#F0FDFA] dark:border-[#2DD4BF] dark:bg-[#0F766E]/25 ring-1 ring-[#14B8A6]';
               return (
                 <div
                   key={opt.optionId}
@@ -311,7 +311,7 @@ export function QuestionDiagram({
         <div className="flex flex-wrap items-center justify-center gap-4">
           <div className="flex flex-col items-center gap-1.5">
             <svg width="72" height="72" viewBox="0 0 72 72" aria-label="Segitiga panah atas">
-              <polygon points="36,10 62,56 10,56" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-700 dark:text-blue-400" />
+              <polygon points="36,10 62,56 10,56" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-[#0F766E] dark:text-[#2DD4BF]" />
               <line x1="36" y1="48" x2="36" y2="28" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
               <polyline points="30,34 36,28 42,34" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
             </svg>
@@ -320,7 +320,7 @@ export function QuestionDiagram({
           <span className="text-slate-400 text-lg font-medium" aria-hidden="true">→</span>
           <div className="flex flex-col items-center gap-1.5">
             <svg width="72" height="72" viewBox="0 0 72 72" aria-label="Persegi panah kanan">
-              <rect x="14" y="14" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-700 dark:text-blue-400" />
+              <rect x="14" y="14" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-[#0F766E] dark:text-[#2DD4BF]" />
               <line x1="25" y1="36" x2="47" y2="36" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
               <polyline points="41,30 47,36 41,42" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
             </svg>
@@ -329,7 +329,7 @@ export function QuestionDiagram({
           <span className="text-slate-400 text-lg font-medium" aria-hidden="true">→</span>
           <div className="flex flex-col items-center gap-1.5">
             <svg width="72" height="72" viewBox="0 0 72 72" aria-label="Segilima panah bawah">
-              <polygon points="36,10 61,28 52,58 20,58 11,28" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-blue-700 dark:text-blue-400" />
+              <polygon points="36,10 61,28 52,58 20,58 11,28" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-[#0F766E] dark:text-[#2DD4BF]" />
               <line x1="36" y1="25" x2="36" y2="47" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
               <polyline points="30,41 36,47 42,41" fill="none" stroke="currentColor" strokeWidth="2.5" className="text-emerald-600 dark:text-emerald-400" />
             </svg>
@@ -354,11 +354,11 @@ export function QuestionDiagram({
           Ilustrasi himpunan silogisme
         </p>
         <svg viewBox="0 0 380 150" className="w-full max-w-sm mx-auto" aria-label="Diagram Venn Silogisme">
-          <circle cx="145" cy="75" r="58" fill="#1d4ed8" fillOpacity="0.1" stroke="#1d4ed8" strokeWidth="2" />
+          <circle cx="145" cy="75" r="58" fill="#0F766E" fillOpacity="0.1" stroke="#0F766E" strokeWidth="2" />
           <circle cx="122" cy="78" r="28" fill="#059669" fillOpacity="0.18" stroke="#059669" strokeWidth="2" />
           <circle cx="235" cy="75" r="52" fill="#d97706" fillOpacity="0.12" stroke="#d97706" strokeWidth="2" strokeDasharray="5 4" />
           <text x="122" y="82" textAnchor="middle" className="fill-slate-900 dark:fill-slate-100 text-[11px] font-semibold">Analis</text>
-          <text x="148" y="34" textAnchor="middle" className="fill-blue-800 dark:fill-blue-300 text-[10px] font-medium">Peserta Pelatihan</text>
+          <text x="148" y="34" textAnchor="middle" className="fill-[#0F766E] dark:fill-[#2DD4BF] text-[10px] font-medium">Peserta Pelatihan</text>
           <text x="242" y="79" textAnchor="middle" className="fill-amber-800 dark:fill-amber-300 text-[11px] font-semibold">Luar Kota</text>
         </svg>
       </div>

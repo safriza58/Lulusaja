@@ -322,6 +322,7 @@ export interface ReviewedQuestionResult {
   isCorrect: boolean; // For TKP: score >= 4
   isUnanswered: boolean;
   isLowTkp: boolean; // TKP score <= 3 and answered
+  uncertain?: boolean;
   timeSpentSeconds: number;
   detailedExplanation: string;
   underlyingConcept: string;
@@ -417,7 +418,7 @@ export interface UserProfileData {
   accountType?: 'STANDARD' | 'PLATFORM_OWNER';
   customClaimRole?: string;
   customClaimEntitlement?: string;
-  subscriptionTier?: 'FREE' | 'PREMIUM' | 'PRO_AI';
+  subscriptionTier?: 'FREE' | 'PREMIUM';
   subscriptionExpiresAt?: string | null;
   emailVerified?: boolean;
 }
@@ -657,7 +658,6 @@ export type AppView =
   | 'tryouts'
   | 'question-bank'
   | 'review'
-  | 'ai-tutor'
   | 'analytics'
   | 'intelligence-test'
   | 'history'

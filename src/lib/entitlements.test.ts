@@ -141,7 +141,7 @@ test('canAccessFeature grants ALL current and future features for OWNER_LIFETIME
   });
   assert.equal(canAccessFeature(owner, 'free_learning'), true);
   assert.equal(canAccessFeature(owner, 'premium_questions'), true);
-  assert.equal(canAccessFeature(owner, 'ai_tutor'), true);
+  assert.equal(canAccessFeature(owner, 'exclusive_tryouts'), true);
   assert.equal(canAccessFeature(owner, 'admin_panel'), true);
   assert.equal(canAccessFeature(owner, 'ai_cost_controls'), true);
   assert.equal(canAccessFeature(owner, 'future_premium'), true);
@@ -155,7 +155,7 @@ test('canAccessFeature grants ALL current and future features for OWNER_LIFETIME
   });
   assert.equal(canAccessFeature(freeUser, 'free_learning'), true);
   assert.equal(canAccessFeature(freeUser, 'premium_questions'), false);
-  assert.equal(canAccessFeature(freeUser, 'ai_tutor'), false);
+  assert.equal(canAccessFeature(freeUser, 'exclusive_tryouts'), false);
   assert.equal(canAccessFeature(freeUser, 'admin_panel'), false);
 
   const premiumUser = resolveEntitlement({
@@ -168,20 +168,8 @@ test('canAccessFeature grants ALL current and future features for OWNER_LIFETIME
   });
   assert.equal(canAccessFeature(premiumUser, 'premium_questions'), true);
   assert.equal(canAccessFeature(premiumUser, 'future_premium'), true);
-  assert.equal(canAccessFeature(premiumUser, 'ai_tutor'), false);
+  assert.equal(canAccessFeature(premiumUser, 'exclusive_tryouts'), true);
   assert.equal(canAccessFeature(premiumUser, 'admin_panel'), false);
-
-  const proAiUser = resolveEntitlement({
-    uid: 'pro-1',
-    email: 'pro@example.com',
-    emailVerified: true,
-    role: 'student',
-    subscriptionTier: 'PRO_AI',
-    subscriptionExpiresAt: new Date(Date.now() + 86_400_000).toISOString(),
-  });
-  assert.equal(canAccessFeature(proAiUser, 'premium_questions'), true);
-  assert.equal(canAccessFeature(proAiUser, 'ai_tutor'), true);
-  assert.equal(canAccessFeature(proAiUser, 'admin_panel'), false);
 });
 
 test('preview mode simulates plan restrictions without mutating actual owner privileges', () => {
@@ -204,7 +192,7 @@ test('preview mode simulates plan restrictions without mutating actual owner pri
   assert.equal(freePreview.hasFullAccess, false);
   assert.equal(freePreview.excludeFromPublicLeaderboardByDefault, true);
   assert.equal(canAccessFeature(freePreview, 'premium_questions'), false);
-  assert.equal(canAccessFeature(freePreview, 'ai_tutor'), false);
+  assert.equal(canAccessFeature(freePreview, 'exclusive_tryouts'), false);
 
   const premiumPreview = resolveEntitlement(
     {
@@ -218,21 +206,8 @@ test('preview mode simulates plan restrictions without mutating actual owner pri
   assert.equal(premiumPreview.tier, 'PREMIUM');
   assert.equal(premiumPreview.actualTier, 'OWNER_LIFETIME');
   assert.equal(canAccessFeature(premiumPreview, 'premium_questions'), true);
-  assert.equal(canAccessFeature(premiumPreview, 'ai_tutor'), false);
-
-  const proPreview = resolveEntitlement(
-    {
-      uid: 'owner-1',
-      email: PRIMARY_OWNER_EMAIL,
-      emailVerified: true,
-      role: 'SUPER_ADMIN',
-    },
-    'PRO_AI'
-  );
-  assert.equal(proPreview.tier, 'PRO_AI');
-  assert.equal(proPreview.actualTier, 'OWNER_LIFETIME');
-  assert.equal(canAccessFeature(proPreview, 'ai_tutor'), true);
-  assert.equal(canAccessFeature(proPreview, 'admin_panel'), false);
+  assert.equal(canAccessFeature(premiumPreview, 'exclusive_tryouts'), true);
+  assert.equal(canAccessFeature(premiumPreview, 'admin_panel'), false);
 });
 
 test('ordinary expired subscription downgrades cleanly to FREE', () => {
@@ -241,14 +216,14 @@ test('ordinary expired subscription downgrades cleanly to FREE', () => {
     email: 'expired@example.com',
     emailVerified: true,
     role: 'student',
-    subscriptionTier: 'PRO_AI',
+    subscriptionTier: 'PREMIUM',
     subscriptionExpiresAt: new Date(Date.now() - 86_400_000).toISOString(),
   });
   assert.equal(expired.tier, 'FREE');
   assert.equal(expired.actualTier, 'FREE');
   assert.equal(expired.paymentRequired, true);
   assert.equal(expired.expiresAt, null);
-  assert.equal(canAccessFeature(expired, 'ai_tutor'), false);
+  assert.equal(canAccessFeature(expired, 'exclusive_tryouts'), false);
   assert.equal(canAccessFeature(expired, 'premium_questions'), false);
 });
 

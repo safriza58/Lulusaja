@@ -251,7 +251,7 @@ export function AdminDashboardView({
 
   const tabs = [
     { id: 'overview', label: 'Ringkasan' },
-    ...(entitlement?.isSuperAdmin ? [{ id: 'owner' as const, label: 'Kontrol Owner & AI' }] : []),
+    ...(entitlement?.isSuperAdmin ? [{ id: 'owner' as const, label: 'Kontrol Owner' }] : []),
     { id: 'payments', label: 'Pembayaran & Langganan' },
     { id: 'quota', label: 'Kuota & Sesi' },
     { id: 'intelligence', label: 'Intelligence Test' },
@@ -282,7 +282,7 @@ export function AdminDashboardView({
             <button
               type="button"
               onClick={onOpenStudentMode}
-              className="rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:text-[#042F2E] px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap transition-colors"
             >
               Mode Peserta
             </button>
@@ -475,7 +475,7 @@ export function AdminDashboardView({
             <button
               type="submit"
               disabled={savingConfig}
-              className="inline-flex items-center gap-2 rounded-lg bg-blue-700 hover:bg-blue-800 px-5 py-2.5 text-sm font-semibold text-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-5 py-2.5 text-sm font-semibold text-white"
             >
               <Save className="h-4 w-4" />
               {savingConfig ? 'Menyimpan...' : 'Simpan Konfigurasi Server'}
@@ -504,7 +504,7 @@ export function AdminDashboardView({
               <Download className="h-3.5 w-3.5" />
               Ekspor JSON
             </button>
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-blue-700 text-blue-700 dark:text-blue-400 px-3.5 py-2 text-xs font-semibold cursor-pointer">
+            <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] px-3.5 py-2 text-xs font-semibold cursor-pointer">
               <Upload className="h-3.5 w-3.5" />
               Impor JSON (Deteksi Duplikat)
               <input type="file" accept=".json" onChange={handleImportFile} className="hidden" />
@@ -516,7 +516,7 @@ export function AdminDashboardView({
             onSubmit={handleAddQuestion}
             className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
           >
-            <h2 className="text-base font-bold text-navy-900 dark:text-white flex items-center gap-2">
+            <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
               <Plus className="h-4 w-4" />
               Tambah Soal Baru
             </h2>
@@ -566,7 +566,7 @@ export function AdminDashboardView({
             />
             <button
               type="submit"
-              className="rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
             >
               Tambahkan ke Bank Soal
             </button>
@@ -600,7 +600,7 @@ export function AdminDashboardView({
                 onAddSubcategory(subTargetCat, newSubName.trim());
                 setNewSubName('');
               }}
-              className="rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
             >
               Tambah Subkategori
             </button>
@@ -608,7 +608,7 @@ export function AdminDashboardView({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {categories.map((c) => (
               <div key={c.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-                <h3 className="font-bold text-navy-900 dark:text-white mb-2">{c.id} — {c.name}</h3>
+                <h3 className="font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-2">{c.id} — {c.name}</h3>
                 <ul className="space-y-1 text-xs text-slate-600 dark:text-slate-300">
                   {c.subcategories.map((s) => (
                     <li key={s}>· {s}</li>
@@ -630,10 +630,10 @@ export function AdminDashboardView({
                 <div className="space-y-1 flex-1">
                   <p className="text-xs text-slate-500">
                     Soal <span className="font-mono font-semibold">{r.questionId}</span> · Pelapor: {r.userName} · Status:{' '}
-                    <span className="font-semibold text-navy-900 dark:text-white">{r.status}</span>
+                    <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{r.status}</span>
                     {r.studentNotified ? ' · Siswa dinotifikasi' : ''}
                   </p>
-                  <p className="text-sm text-navy-900 dark:text-white">{r.reason}</p>
+                  <p className="text-sm text-[#0F172A] dark:text-[#F8FAFC]">{r.reason}</p>
                   {r.editorNote && (
                     <p className="text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 rounded-lg px-3 py-1.5 mt-1">
                       Catatan editor: {r.editorNote}
@@ -645,7 +645,7 @@ export function AdminDashboardView({
                     <button
                       type="button"
                       onClick={() => onResolveReport(r.id, 'reviewed')}
-                      className="rounded-lg border border-blue-600 text-blue-700 dark:text-blue-300 px-3 py-1.5 text-xs font-semibold"
+                      className="rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] px-3 py-1.5 text-xs font-semibold"
                     >
                       Sedang Ditinjau
                     </button>

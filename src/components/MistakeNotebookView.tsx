@@ -137,7 +137,7 @@ export function MistakeNotebookView({
           <button
             type="button"
             onClick={onStartPractice}
-            className="rounded-lg bg-blue-700 hover:bg-blue-800 px-5 py-2.5 text-xs font-semibold text-white"
+            className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-5 py-2.5 text-xs font-semibold text-white"
           >
             Mulai Latihan Soal
           </button>
@@ -164,7 +164,7 @@ export function MistakeNotebookView({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1 min-w-0">
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      <span className="font-semibold text-blue-700 dark:text-blue-400">
+                      <span className="font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                         {entry.category}
                       </span>{' '}
                       · {entry.subcategory} · {entry.reason} ·{' '}
@@ -213,7 +213,7 @@ export function MistakeNotebookView({
                           });
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       {isRetrying ? 'Tutup Latihan' : 'Latih Ulang'}
@@ -221,7 +221,7 @@ export function MistakeNotebookView({
                   </div>
                 </div>
 
-                <p className="text-sm font-medium text-navy-900 dark:text-white leading-relaxed">
+                <p className="text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC] leading-relaxed">
                   {q.prompt}
                 </p>
 
@@ -244,7 +244,7 @@ export function MistakeNotebookView({
                       </p>
                     </div>
                     <div className="md:col-span-2 text-slate-600 dark:text-slate-300 leading-relaxed pt-1">
-                      <strong className="text-navy-900 dark:text-white">Pembahasan:</strong>{' '}
+                      <strong className="text-[#0F172A] dark:text-[#F8FAFC]">Pembahasan:</strong>{' '}
                       {q.detailedExplanation}
                     </div>
                   </div>
@@ -265,7 +265,7 @@ export function MistakeNotebookView({
                         const isBest =
                           q.category === 'TKP' ? opt.score === 5 : opt.key === q.correctKey;
                         let style =
-                          'border-slate-200 dark:border-slate-700 hover:border-blue-500';
+                          'border-slate-200 dark:border-slate-700 hover:border-[#0F766E]';
                         if (fb) {
                           if (isBest) style = 'border-emerald-500 bg-emerald-50/60 dark:bg-emerald-950/30';
                           else if (selected) style = 'border-red-400 bg-red-50/60 dark:bg-red-950/30';

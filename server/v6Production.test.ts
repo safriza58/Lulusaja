@@ -300,9 +300,9 @@ test('V6 #8: diagnostic pool gating and deterministic Smart Learning schedule wo
   assert.equal(schedule[6].focusCategory, 'SIMULASI');
 });
 
-test('V6 #9: server-side authorization downgrades expired PRO_AI/PREMIUM claims to FREE', async () => {
+test('V6 #9: server-side authorization downgrades expired PREMIUM claims to FREE', async () => {
   const { authorizeFeature } = await import('./accessControl.ts');
-  const expiredProAi = {
+  const expiredPremium = {
     uid: 'u-exp',
     email: 'expired@example.com',
     emailVerified: true,
@@ -310,15 +310,15 @@ test('V6 #9: server-side authorization downgrades expired PRO_AI/PREMIUM claims 
     isSuperAdmin: false,
     isPrimaryOwner: false,
     accountType: 'STANDARD' as const,
-    subscriptionTier: 'PRO_AI' as const,
+    subscriptionTier: 'PREMIUM' as const,
     subscriptionExpiresAt: new Date(Date.now() - 3_600_000).toISOString(),
   };
-  const aiAuthz = authorizeFeature(expiredProAi, 'ai_tutor');
-  assert.equal(aiAuthz.allowed, false);
-  assert.equal(aiAuthz.statusCode, 403);
-  assert.equal(aiAuthz.entitlement.tier, 'FREE');
+  const tryoutAuthz = authorizeFeature(expiredPremium, 'exclusive_tryouts');
+  assert.equal(tryoutAuthz.allowed, false);
+  assert.equal(tryoutAuthz.statusCode, 403);
+  assert.equal(tryoutAuthz.entitlement.tier, 'FREE');
 
-  const premAuthz = authorizeFeature(expiredProAi, 'premium_questions');
+  const premAuthz = authorizeFeature(expiredPremium, 'premium_questions');
   assert.equal(premAuthz.allowed, false);
   assert.equal(premAuthz.statusCode, 403);
 });

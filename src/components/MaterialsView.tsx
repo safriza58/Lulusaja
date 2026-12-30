@@ -81,8 +81,8 @@ export function MaterialsView({
                 onClick={() => setActiveId(m.id)}
                 className={`w-full text-left rounded-xl border p-4 transition-colors ${
                   active
-                    ? 'border-blue-700 bg-blue-50/70 dark:bg-blue-950/40'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-300'
+                    ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#0F766E]/20'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0F766E]'
                 }`}
               >
                 <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 mb-1">
@@ -102,10 +102,10 @@ export function MaterialsView({
           <article className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <p className="text-xs text-blue-700 dark:text-blue-400 font-semibold mb-1">
+                <p className="text-xs text-[#0F766E] dark:text-[#2DD4BF] font-semibold mb-1">
                   {selected.category} · {selected.subcategory} · {selected.level}
                 </p>
-                <h2 className="text-xl sm:text-2xl font-bold text-navy-900 dark:text-white">
+                <h2 className="text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   {selected.title}
                 </h2>
                 <p className="text-xs text-slate-500 mt-1.5 flex items-center gap-1.5">
@@ -128,7 +128,7 @@ export function MaterialsView({
             </div>
 
             <div>
-              <h3 className="text-sm font-bold text-navy-900 dark:text-white mb-2">
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-2">
                 Tujuan Pembelajaran
               </h3>
               <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-300">
@@ -145,7 +145,7 @@ export function MaterialsView({
             <div className="space-y-5">
               {selected.sections.map((sec) => (
                 <div key={sec.heading} className="space-y-2">
-                  <h3 className="text-base font-bold text-navy-900 dark:text-white">
+                  <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                     {sec.heading}
                   </h3>
                   <p className="text-sm leading-relaxed text-slate-700 dark:text-slate-300">
@@ -161,9 +161,9 @@ export function MaterialsView({
               ))}
             </div>
 
-            <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-900 p-5">
-              <div className="flex items-center gap-2 text-sm font-bold text-navy-900 dark:text-white mb-2">
-                <BookOpen className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+            <div className="rounded-xl bg-[#F0FDFA] dark:bg-[#0F766E]/20 border border-[#99F6E4] dark:border-[#115E59] p-5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-2">
+                <BookOpen className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                 Ringkasan Cepat
               </div>
               <ul className="list-disc pl-5 space-y-1 text-sm text-slate-700 dark:text-slate-200">
@@ -180,7 +180,7 @@ export function MaterialsView({
                   key={qid}
                   type="button"
                   onClick={() => onPracticeQuestion(qid)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-700 hover:bg-blue-800 px-3 py-1.5 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3 py-1.5 text-xs font-semibold text-white"
                 >
                   Soal Mini {i + 1}
                   <ArrowRight className="h-3 w-3" />

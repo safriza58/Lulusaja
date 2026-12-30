@@ -58,7 +58,7 @@ function statusBadgeClass(st: VerificationStatus): string {
     case 'Published':
       return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
     case 'Verified':
-      return 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300';
+      return 'bg-[#F0FDFA] text-[#0F766E] dark:bg-[#0F766E]/25 dark:text-[#2DD4BF]';
     case 'Pending Review':
       return 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300';
     case 'Validation Failed':
@@ -472,7 +472,7 @@ export function QuestionUpdateCenter({
           type="button"
           disabled={sourceChecking}
           onClick={handleCheckOfficialSources}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 px-3.5 py-2 text-xs font-semibold text-white"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${sourceChecking ? 'animate-spin' : ''}`} />
           {sourceChecking ? 'Memeriksa...' : 'Periksa Informasi Terbaru'}
@@ -513,7 +513,7 @@ export function QuestionUpdateCenter({
       </div>
 
       {pipelineNotice && (
-        <p className="rounded-xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/30 px-4 py-2.5 text-xs font-medium text-blue-900 dark:text-blue-200">
+        <p className="rounded-xl border border-[#99F6E4] dark:border-[#115E59] bg-[#F0FDFA] dark:bg-[#0F766E]/20 px-4 py-2.5 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
           {pipelineNotice}
         </p>
       )}
@@ -599,7 +599,7 @@ export function QuestionUpdateCenter({
                       </span>
                     </div>
                     <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div className="h-full rounded-full bg-blue-700" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-[#0F766E] dark:bg-[#14B8A6]" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
@@ -608,7 +608,7 @@ export function QuestionUpdateCenter({
             </div>
 
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-              <h3 className="text-sm font-bold text-navy-900 dark:text-white">
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                 Sebaran Kesulitan & Posisi Kunci (TWK/TIU)
               </h3>
               <div className="grid grid-cols-4 gap-2 text-center text-xs">
@@ -642,7 +642,7 @@ export function QuestionUpdateCenter({
                 >
                   <Download className="h-3.5 w-3.5" /> Ekspor CSV
                 </button>
-                <label className="inline-flex items-center gap-1.5 rounded-lg border border-blue-700 text-blue-700 dark:text-blue-400 px-3 py-1.5 text-xs font-semibold cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] px-3 py-1.5 text-xs font-semibold cursor-pointer">
                   <Upload className="h-3.5 w-3.5" /> Impor Batch JSON
                   <input type="file" accept=".json" onChange={handleBatchImport} className="hidden" />
                 </label>
@@ -669,13 +669,13 @@ export function QuestionUpdateCenter({
                     <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                       {reg.status} · Terbit {reg.publicationDate}
                     </p>
-                    <h3 className="text-base font-bold text-navy-900 dark:text-white mt-0.5">{reg.code}</h3>
+                    <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">{reg.code}</h3>
                   </div>
                   <a
                     href={reg.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline shrink-0"
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline shrink-0"
                   >
                     Portal Resmi <ExternalLink className="h-3 w-3" />
                   </a>
@@ -718,7 +718,7 @@ export function QuestionUpdateCenter({
                 <button
                   type="button"
                   onClick={handleRunRegulationScan}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-1.5 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-1.5 text-xs font-semibold text-white"
                 >
                   <RefreshCw className="h-3.5 w-3.5" /> Pindai Dampak Regulasi 2026
                 </button>
@@ -761,7 +761,7 @@ export function QuestionUpdateCenter({
                   href={src.url}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
                 >
                   {src.name} <ExternalLink className="h-3 w-3" />
                 </a>
@@ -770,7 +770,7 @@ export function QuestionUpdateCenter({
 
             {scanLogs.length > 0 && (
               <div className="pt-2 border-t border-slate-100 dark:border-slate-800 text-xs space-y-1">
-                <p className="font-semibold text-navy-900 dark:text-white">Riwayat Pemindaian Sumber:</p>
+                <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Riwayat Pemindaian Sumber:</p>
                 {scanLogs.map((l) => (
                   <p key={l.id} className="text-slate-500">
                     {new Date(l.scannedAt).toLocaleString('id-ID')} · {l.sourceCode} — {l.summary}{' '}
@@ -784,8 +784,8 @@ export function QuestionUpdateCenter({
           <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-3">
             {CURRICULUM_VERSIONS.map((cv) => (
               <div key={cv.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-                <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">{cv.regulationCode}</p>
-                <p className="text-sm font-bold text-navy-900 dark:text-white mt-0.5">{cv.shortLabel}</p>
+                <p className="text-[11px] font-semibold text-[#0F766E] dark:text-[#2DD4BF]">{cv.regulationCode}</p>
+                <p className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">{cv.shortLabel}</p>
                 <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">{cv.description}</p>
               </div>
             ))}
@@ -832,8 +832,8 @@ export function QuestionUpdateCenter({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-mono font-bold text-navy-900 dark:text-white">{q.id}</span>
-                        <span className="text-blue-700 dark:text-blue-400 font-semibold">{q.category} · {q.subcategory}</span>
+                        <span className="font-mono font-bold text-[#0F172A] dark:text-[#F8FAFC]">{q.id}</span>
+                        <span className="text-[#0F766E] dark:text-[#2DD4BF] font-semibold">{q.category} · {q.subcategory}</span>
                         <span className={`px-2 py-0.5 rounded-md font-semibold text-[11px] ${statusBadgeClass(st)}`}>
                           {st}
                         </span>
@@ -848,7 +848,7 @@ export function QuestionUpdateCenter({
                           </span>
                         )}
                       </div>
-                      <p className="text-sm text-navy-900 dark:text-slate-100 line-clamp-2">{q.prompt}</p>
+                      <p className="text-sm text-[#0F172A] dark:text-[#F8FAFC] line-clamp-2">{q.prompt}</p>
                       {q.outdatedReason && (
                         <p className="text-xs text-orange-700 dark:text-orange-300">{q.outdatedReason}</p>
                       )}
@@ -893,7 +893,7 @@ export function QuestionUpdateCenter({
                               `Verifikasi soal ${q.id}`
                             )
                           }
-                          className="rounded-lg bg-blue-700 disabled:opacity-40 px-2.5 py-1 text-xs font-semibold text-white"
+                          className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-40 px-2.5 py-1 text-xs font-semibold text-white"
                         >
                           Verifikasi
                         </button>
@@ -969,7 +969,7 @@ export function QuestionUpdateCenter({
                           );
                           setEditingId(null);
                         }}
-                        className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
+                        className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3 py-1.5 text-xs font-semibold text-white"
                       >
                         Simpan Revisi (v{(q.version || 1) + 1})
                       </button>
@@ -990,8 +990,8 @@ export function QuestionUpdateCenter({
             className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4"
           >
             <div>
-              <h3 className="text-base font-bold text-navy-900 dark:text-white flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-blue-700" />
+              <h3 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
                 Generasi Draf Soal Baru (Gemini API via Server)
               </h3>
               <p className="text-xs text-slate-500 mt-1">
@@ -1057,7 +1057,7 @@ export function QuestionUpdateCenter({
               <button
                 type="submit"
                 disabled={genLoading}
-                className="inline-flex items-center gap-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 px-5 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 px-5 py-2 text-xs font-semibold text-white"
               >
                 <Sparkles className="h-3.5 w-3.5" />
                 {genLoading ? 'Menyusun Draf...' : 'Buat Draf Soal'}
@@ -1131,7 +1131,7 @@ export function QuestionUpdateCenter({
                           [item.key]: e.target.checked,
                         })
                       }
-                      className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700"
+                      className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-[#0F766E] text-[#0F766E]"
                     />
                     <span className="font-medium text-slate-800 dark:text-slate-200">{item.label}</span>
                   </label>
@@ -1179,14 +1179,14 @@ export function QuestionUpdateCenter({
             <button
               type="submit"
               disabled={savingSchedule || !pipelineSchedule}
-              className="rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
             >
               {savingSchedule ? 'Menyimpan...' : 'Simpan Preferensi Jadwal'}
             </button>
           </form>
 
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3">
-            <h4 className="text-sm font-bold text-navy-900 dark:text-white">
+            <h4 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Log Eksekusi Pipeline & Validasi
             </h4>
             {pipelineLogs.length === 0 ? (

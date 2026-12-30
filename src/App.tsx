@@ -90,9 +90,6 @@ const ReviewView = lazy(() =>
 const MaterialsView = lazy(() =>
   import('./components/MaterialsView').then((m) => ({ default: m.MaterialsView }))
 );
-const AiTutorView = lazy(() =>
-  import('./components/AiTutorView').then((m) => ({ default: m.AiTutorView }))
-);
 const DailyChallengeView = lazy(() =>
   import('./components/DailyChallengeView').then((m) => ({ default: m.DailyChallengeView }))
 );
@@ -212,9 +209,11 @@ export default function App() {
   );
   const [authReady, setAuthReady] = useState(false);
   const hasRedirectedOwnerRef = useRef(false);
+  const [shellFocusMode, setShellFocusMode] = useState<boolean>(false);
 
   const navigateView = useCallback((next: AppView) => {
     setView(next);
+    setShellFocusMode(false);
     const targetPath = next === 'admin' ? '/admin/dashboard' : '/';
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', `${targetPath}${next === 'dashboard' ? '?autostart=1' : ''}`);
@@ -281,6 +280,8 @@ export default function App() {
   const [attempts, setAttempts] = useState<PracticeAttempt[]>(() =>
     readStorage(STORAGE_KEYS.attempts, [])
   );
+  const latestAttemptsRef = useRef<PracticeAttempt[]>(attempts);
+  latestAttemptsRef.current = attempts;
   const [results, setResults] = useState<ExamResultSummary[]>(() =>
     readStorage(STORAGE_KEYS.results, [])
   );
@@ -365,8 +366,6 @@ export default function App() {
   const [reviewResult, setReviewResult] = useState<ExamResultSummary | null>(null);
   const [practiceQuestionId, setPracticeQuestionId] = useState<string | undefined>(undefined);
   const [practicePreset, setPracticePreset] = useState<PracticePreset>('all');
-  const [aiContextQuestionId, setAiContextQuestionId] = useState<string | null>(null);
-  const [aiContextSelectedKey, setAiContextSelectedKey] = useState<OptionKey | undefined>(undefined);
   const syncHydratedUidRef = useRef<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -652,7 +651,7 @@ export default function App() {
             customClaimRole: claims.role,
             customClaimEntitlement: claims.entitlement,
             subscriptionTier:
-              claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
+              claims.subscriptionTier === 'PREMIUM'
                 ? claims.subscriptionTier
                 : 'FREE',
             subscriptionExpiresAt: claims.subscriptionExpiresAt ?? null,
@@ -704,7 +703,7 @@ export default function App() {
             customClaimRole: claims.role,
             customClaimEntitlement: claims.entitlement,
             subscriptionTier:
-              claims.subscriptionTier === 'PRO_AI' || claims.subscriptionTier === 'PREMIUM'
+              claims.subscriptionTier === 'PREMIUM'
                 ? claims.subscriptionTier
                 : 'FREE',
             subscriptionExpiresAt: claims.subscriptionExpiresAt ?? null,
@@ -721,7 +720,18 @@ export default function App() {
         // Load cross-device learning data (attempts, results, progress, prefs) for authenticated user
         const synced = await loadCrossDeviceLearningData(user.uid);
         if (synced) {
+          const syncedAttemptKeys = new Set(
+            synced.attempts.map((a) => `${a.questionId}__${a.attemptedAt}`)
+          );
+          const localOnlyAttempts = latestAttemptsRef.current.filter(
+            (a) => !syncedAttemptKeys.has(`${a.questionId}__${a.attemptedAt}`)
+          );
           setAttempts((prev) => mergeAttemptsUnique(synced.attempts, prev));
+          if (localOnlyAttempts.length > 0 && user.emailVerified) {
+            for (const localAttempt of localOnlyAttempts.slice(0, 50)) {
+              void syncPracticeAttempt(user.uid, localAttempt);
+            }
+          }
           setResults((prev) => mergeResultsUnique(synced.results, prev));
           if (synced.completedModuleIds.length > 0) {
             setCompletedModuleIds((prev) =>
@@ -1112,6 +1122,8 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onSignOut={handleSignOut}
         mistakeDueCount={mistakeEntries.filter((e) => e.isDueToday).length}
+        focusMode={shellFocusMode}
+        onExitFocusMode={() => setShellFocusMode(false)}
       >
         {!authReady ? (
           <div className="space-y-4 animate-pulse">
@@ -1147,7 +1159,8 @@ export default function App() {
                 insights={insights}
                 dailyChallenge={activeDailyState}
                 todayDateKey={todayDateKey}
-                onNavigate={setView}
+                darkMode={darkMode}
+                onNavigate={navigateView}
                 onStartPackage={handleStartPackage}
                 onResumeSession={handleResumeSession}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
@@ -1222,13 +1235,9 @@ export default function App() {
                 onSessionChanged={() => void refreshQuotaAndSessions()}
                 onToggleBookmark={handleToggleBookmark}
                 onRecordAttempt={handleRecordAttempt}
-                onAskAiTutor={(q, key) => {
-                  setAiContextQuestionId(q.id);
-                  setAiContextSelectedKey(key);
-                  setView('ai-tutor');
-                }}
-                onOpenMaterials={() => setView('materials')}
+                onOpenMaterials={() => navigateView('materials')}
                 onReportQuestion={handleReportQuestion}
+                onFocusModeChange={setShellFocusMode}
                 initialQuestionId={practiceQuestionId}
                 initialPreset={practicePreset}
               />
@@ -1267,7 +1276,7 @@ export default function App() {
                     return next;
                   });
                 }}
-                onNavigate={setView}
+                onNavigate={navigateView}
               />
             )}
 
@@ -1325,15 +1334,16 @@ export default function App() {
                 onQuotaExhausted={handleQuotaExhausted}
                 onQuotaUpdated={(nextQuota) => setQuota(nextQuota)}
                 onSessionChanged={() => void refreshQuotaAndSessions()}
+                onFocusModeChange={setShellFocusMode}
                 onResultCompleted={(res) => {
                   void handleExamCompleted(res);
                   void refreshQuotaAndSessions();
                 }}
                 onOpenReview={(res) => {
                   setReviewResult(res);
-                  setView('review');
+                  navigateView('review');
                 }}
-                onNavigate={setView}
+                onNavigate={navigateView}
               />
             )}
 
@@ -1353,7 +1363,7 @@ export default function App() {
                 onToggleBookmark={handleToggleBookmark}
                 onOpenPractice={(id) => {
                   setPracticeQuestionId(id);
-                  setView('practice');
+                  navigateView('practice');
                 }}
               />
             )}
@@ -1365,22 +1375,9 @@ export default function App() {
                 mistakeIds={mistakeIds}
                 onPracticeMistake={(id) => {
                   setPracticeQuestionId(id);
-                  setView('practice');
-                }}
-                onAskAiTutor={(id) => {
-                  setAiContextQuestionId(id);
-                  setAiContextSelectedKey(undefined);
-                  setView('ai-tutor');
+                  navigateView('practice');
                 }}
                 onStartCat={() => handleStartPackage(INITIAL_EXAM_PACKAGES[0].id)}
-              />
-            )}
-
-            {view === 'ai-tutor' && (
-              <AiTutorView
-                questions={questions}
-                contextQuestionId={aiContextQuestionId}
-                contextSelectedKey={aiContextSelectedKey}
               />
             )}
 
@@ -1390,6 +1387,7 @@ export default function App() {
                 attempts={attempts}
                 results={results}
                 insights={insights}
+                darkMode={darkMode}
               />
             )}
 
@@ -1662,7 +1660,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 rounded-[12px] bg-[#191B30] dark:bg-[#5145B8] border border-[#303044] dark:border-[#8073E5]/40 text-[#F5F5FA] px-4 py-3 text-[14px] font-medium shadow-lg"
+          className="fixed bottom-5 right-5 z-50 rounded-[12px] bg-[#0F172A] dark:bg-[#0F766E] border border-[#334155] dark:border-[#2DD4BF]/40 text-[#F8FAFC] px-4 py-3 text-[14px] font-medium shadow-lg"
         >
           {toast}
         </div>

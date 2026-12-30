@@ -96,13 +96,13 @@ export function TryoutCertificatesView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
             Peringkat Hasil Nyata · Sertifikat Digital Terverifikasi
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             Tryout Nasional & Sertifikat
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Ikuti paket simulasi terjadwal, evaluasi skor CAT, dan unduh sertifikat partisipasi LulusAja.
           </p>
         </div>
@@ -120,8 +120,8 @@ export function TryoutCertificatesView({
               onClick={() => setFilter(t.id)}
               className={`rounded-md px-3 py-1.5 text-xs font-semibold ${
                 filter === t.id
-                  ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400'
+                  ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC]'
+                  : 'text-slate-600 dark:text-slate-300'
               }`}
             >
               {t.label}
@@ -132,9 +132,9 @@ export function TryoutCertificatesView({
 
       {/* Scheduled Tryout Events */}
       {events.length > 0 && (
-        <section className="rounded-2xl border border-blue-200 dark:border-blue-900/70 bg-blue-50/50 dark:bg-blue-950/25 p-5 space-y-3">
-          <h2 className="text-sm font-bold text-navy-900 dark:text-white flex items-center gap-2">
-            <Calendar className="h-4 w-4 text-blue-700 dark:text-blue-400" />
+        <section className="rounded-2xl border border-[#99F6E4] dark:border-[#115E59] bg-[#F0FDFA] dark:bg-[#0F766E]/20 p-5 space-y-3">
+          <h2 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] flex items-center gap-2">
+            <Calendar className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
             Agenda Tryout Terjadwal
           </h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -142,13 +142,13 @@ export function TryoutCertificatesView({
               <div key={ev.id} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between gap-3">
                 <div>
                   <p className="text-xs text-slate-500">{ev.scheduleLabel}</p>
-                  <p className="text-sm font-bold text-navy-900 dark:text-white mt-0.5">{ev.title}</p>
+                  <p className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">{ev.title}</p>
                   <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">{ev.description}</p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onStartPackage(ev.packageId)}
-                  className="self-start rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-1.5 text-xs font-semibold text-white"
+                  className="self-start rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-1.5 text-xs font-semibold text-white"
                 >
                   Mulai Tryout
                 </button>
@@ -169,7 +169,7 @@ export function TryoutCertificatesView({
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">
                 {pkg.type} · {pkg.categoryFocus} · {pkg.scheduleLabel}
               </p>
-              <h2 className="text-lg font-bold text-navy-900 dark:text-white mb-2">{pkg.title}</h2>
+              <h2 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-2">{pkg.title}</h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 mb-4 leading-relaxed">
                 {pkg.description}
               </p>
@@ -184,7 +184,7 @@ export function TryoutCertificatesView({
               <button
                 type="button"
                 onClick={() => onStartPackage(pkg.id)}
-                className="rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white"
+                className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
               >
                 Ikuti Tryout
               </button>

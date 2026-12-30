@@ -14,9 +14,9 @@ export function SaveStatusBadge({ status, className = '' }: SaveStatusBadgeProps
       <span
         role="status"
         aria-live="polite"
-        className={`inline-flex items-center gap-1.5 text-[12px] font-medium text-[#606176] dark:text-[#B5B5CA] whitespace-nowrap ${className}`}
+        className={`inline-flex items-center gap-1.5 text-[12px] font-medium text-[#475569] dark:text-[#94A3B8] whitespace-nowrap ${className}`}
       >
-        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#5145B8] dark:text-[#A99CFF]" />
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E] dark:text-[#2DD4BF]" />
         <span>Menyimpan...</span>
       </span>
     );

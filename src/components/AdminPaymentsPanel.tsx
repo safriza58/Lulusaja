@@ -211,7 +211,7 @@ export function AdminPaymentsPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
       )}
 
       {notice && (
-        <div className="rounded-xl border border-blue-200 dark:border-blue-900 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-3 text-xs font-medium text-blue-900 dark:text-blue-200">
+        <div className="rounded-xl border border-[#99F6E4] dark:border-[#115E59] bg-[#F0FDFA] dark:bg-[#0F766E]/20 px-4 py-3 text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
           {notice}
         </div>
       )}
@@ -355,7 +355,7 @@ export function AdminPaymentsPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
                 />
                 Aktifkan Pembayaran QRIS
               </label>
-              <label className="inline-flex items-center gap-1.5 rounded-lg border border-blue-600 text-blue-700 dark:text-blue-400 px-3 py-1.5 text-xs font-semibold cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 rounded-lg border border-[#0F766E] text-[#0F766E] dark:border-[#2DD4BF] dark:text-[#2DD4BF] px-3 py-1.5 text-xs font-semibold cursor-pointer">
                 <Upload className="h-3.5 w-3.5" />
                 Unggah Gambar QRIS Asli
                 <input
@@ -455,7 +455,7 @@ export function AdminPaymentsPanel({ isSuperAdmin }: { isSuperAdmin: boolean }) 
           <button
             type="submit"
             disabled={!isSuperAdmin}
-            className="inline-flex items-center gap-2 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
           >
             <Save className="h-4 w-4" />
             {isSuperAdmin ? 'Simpan Konfigurasi Pembayaran' : 'Khusus Super Admin'}

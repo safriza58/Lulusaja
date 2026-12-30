@@ -139,14 +139,14 @@ export function SmartLearningView({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
             Smart Learning · Belajar dari Nol · Penjadwalan Otomatis Lokal
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             {tab === 'journey' ? 'Peta Jalan 11 Tahap CPNS' : 'Jadwal & Kalender Belajar'}
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Seluruh rencana dan jadwal dihitung secara deterministik tanpa menggunakan kuota AI. Pengingat bersifat dalam aplikasi.
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+            Seluruh rencana dan jadwal dihitung secara deterministik untuk memetakan progres belajar Anda. Pengingat bersifat dalam aplikasi.
           </p>
         </div>
 
@@ -156,8 +156,8 @@ export function SmartLearningView({
             onClick={() => setTab('journey')}
             className={`rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap ${
               tab === 'journey'
-                ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             11 Tahap Belajar
@@ -167,8 +167,8 @@ export function SmartLearningView({
             onClick={() => setTab('calendar')}
             className={`rounded-md px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap ${
               tab === 'calendar'
-                ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             Kalender Belajar
@@ -180,25 +180,25 @@ export function SmartLearningView({
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Tahap Selesai</p>
-          <p className="text-2xl font-bold tabular-nums text-navy-900 dark:text-white mt-1">
+          <p className="text-2xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-1">
             {completedJourneyCount}/11
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Aktivitas Selesai</p>
-          <p className="text-2xl font-bold tabular-nums text-navy-900 dark:text-white mt-1">
+          <p className="text-2xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-1">
             {completedActCount}/{activities.length}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Target Minggu Ini</p>
-          <p className="text-2xl font-bold tabular-nums text-navy-900 dark:text-white mt-1">
+          <p className="text-2xl font-bold tabular-nums text-[#0F172A] dark:text-[#F8FAFC] mt-1">
             {weekCompleted}/{weekTotal}
           </p>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs text-slate-500 dark:text-slate-400">Aktivitas Terlewat</p>
-          <p className={`text-2xl font-bold tabular-nums mt-1 ${missedCount > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-navy-900 dark:text-white'}`}>
+          <p className={`text-2xl font-bold tabular-nums mt-1 ${missedCount > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-[#0F172A] dark:text-[#F8FAFC]'}`}>
             {missedCount}
           </p>
         </div>
@@ -245,7 +245,7 @@ export function SmartLearningView({
               <button
                 type="button"
                 onClick={() => onNavigate(step.targetView)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-blue-500 px-3.5 py-2 text-xs font-semibold text-blue-700 dark:text-blue-400 whitespace-nowrap shrink-0 self-start sm:self-center"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:border-[#0F766E] px-3.5 py-2 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] whitespace-nowrap shrink-0 self-start sm:self-center"
               >
                 {step.actionLabel}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -271,8 +271,8 @@ export function SmartLearningView({
                   onClick={() => setCalendarMode(m.id)}
                   className={`rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
                     calendarMode === m.id
-                      ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white'
-                      : 'text-slate-600 dark:text-slate-400'
+                      ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC]'
+                      : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   {m.label}
@@ -294,7 +294,7 @@ export function SmartLearningView({
               <button
                 type="button"
                 onClick={() => setShowGenerator((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
               >
                 <Calendar className="h-3.5 w-3.5" />
                 {showGenerator ? 'Tutup Pengaturan' : 'Atur / Buat Ulang Jadwal'}
@@ -449,7 +449,7 @@ export function SmartLearningView({
                     <button
                       type="button"
                       onClick={() => onNavigate(act.targetView)}
-                      className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                      className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
                     >
                       Buka →
                     </button>
@@ -467,11 +467,11 @@ export function SmartLearningView({
                     key={dk}
                     className={`rounded-xl border p-4 bg-white dark:bg-slate-900 ${
                       isToday
-                        ? 'border-blue-500 dark:border-blue-500'
+                        ? 'border-[#0F766E] dark:border-[#2DD4BF]'
                         : 'border-slate-200 dark:border-slate-800'
                     }`}
                   >
-                    <p className="text-xs font-semibold text-navy-900 dark:text-white tabular-nums mb-3">
+                    <p className="text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums mb-3">
                       {dk} {isToday ? '· Hari Ini' : ''}
                     </p>
                     {dayItems.length === 0 ? (
@@ -510,7 +510,7 @@ export function SmartLearningView({
             </div>
           ) : (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-              <h3 className="text-sm font-bold text-navy-900 dark:text-white mb-4 capitalize">
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC] mb-4 capitalize">
                 {monthGrid.label}
               </h3>
               <div className="grid grid-cols-7 gap-2 text-center text-[11px] font-semibold text-slate-500 mb-2">
@@ -530,7 +530,7 @@ export function SmartLearningView({
                       key={cell.dateKey}
                       className={`h-14 sm:h-16 rounded-lg border p-1.5 flex flex-col justify-between text-left ${
                         isToday
-                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                          ? 'border-[#0F766E] bg-[#F0FDFA] dark:border-[#2DD4BF] dark:bg-[#0F766E]/20'
                           : 'border-slate-100 dark:border-slate-800'
                       }`}
                     >

@@ -1,10 +1,10 @@
 export const PRIMARY_OWNER_EMAIL = 'safrizalalal1998@gmail.com';
 export const LEGACY_ADMIN_EMAIL = 'safrizalalal58@gmail.com';
 
-export type SubscriptionTier = 'FREE' | 'PREMIUM' | 'PRO_AI' | 'OWNER_LIFETIME';
+export type SubscriptionTier = 'FREE' | 'PREMIUM' | 'OWNER_LIFETIME';
 export type AccountType = 'STANDARD' | 'PLATFORM_OWNER';
 export type AccessLevel = 'STANDARD' | 'FULL_ACCESS';
-export type PreviewPlanMode = 'NONE' | 'FREE' | 'PREMIUM' | 'PRO_AI';
+export type PreviewPlanMode = 'NONE' | 'FREE' | 'PREMIUM';
 
 export type FeatureKey =
   | 'free_learning'
@@ -14,7 +14,6 @@ export type FeatureKey =
   | 'cat_simulations'
   | 'answer_explanations'
   | 'advanced_analytics'
-  | 'ai_tutor'
   | 'educational_tools'
   | 'admin_panel'
   | 'website_config'
@@ -73,11 +72,6 @@ const PREMIUM_FEATURES = new Set<FeatureKey>([
   'future_premium',
 ]);
 
-const PRO_AI_FEATURES = new Set<FeatureKey>([
-  ...PREMIUM_FEATURES,
-  'ai_tutor',
-]);
-
 export function isVerifiedPrimaryOwnerIdentity(input: {
   email: string;
   emailVerified: boolean;
@@ -124,7 +118,7 @@ export function resolveEntitlement(
 
   if (isOwner || isSuperAdmin) {
     const activePreview: PreviewPlanMode =
-      previewMode === 'FREE' || previewMode === 'PREMIUM' || previewMode === 'PRO_AI'
+      previewMode === 'FREE' || previewMode === 'PREMIUM'
         ? previewMode
         : 'NONE';
 
@@ -145,7 +139,7 @@ export function resolveEntitlement(
         display: {
           roleLabel: 'Super Administrator',
           accountTypeLabel: 'Pemilik LulusAja',
-          membershipLabel: `Pratinjau ${activePreview === 'PRO_AI' ? 'Pro AI' : activePreview === 'PREMIUM' ? 'Premium' : 'Gratis'} (Asli: Owner Lifetime)`,
+          membershipLabel: `Pratinjau ${activePreview === 'PREMIUM' ? 'Premium' : 'Gratis'} (Asli: Owner Lifetime)`,
           statusLabel: 'Mode Pratinjau Aktif',
           feeLabel: 'Rp0',
           featureAccessLabel: `Simulasi Akses ${activePreview}`,
@@ -188,7 +182,6 @@ export function resolveEntitlement(
   const labelMap: Record<Exclude<SubscriptionTier, 'OWNER_LIFETIME'>, string> = {
     FREE: 'Gratis',
     PREMIUM: 'Premium',
-    PRO_AI: 'Pro AI',
   };
 
   return {
@@ -209,8 +202,8 @@ export function resolveEntitlement(
       accountTypeLabel: 'Akun Standar',
       membershipLabel: labelMap[assignedTier],
       statusLabel: assignedTier === 'FREE' ? 'Paket Gratis' : 'Aktif',
-      feeLabel: assignedTier === 'FREE' ? 'Rp0' : assignedTier === 'PREMIUM' ? 'Rp49.000/bln' : 'Rp89.000/bln',
-      featureAccessLabel: assignedTier === 'PRO_AI' ? 'Premium + Pro AI' : assignedTier === 'PREMIUM' ? 'Akses Premium' : 'Akses Dasar',
+      feeLabel: assignedTier === 'FREE' ? 'Rp0' : 'Rp49.000/bln',
+      featureAccessLabel: assignedTier === 'PREMIUM' ? 'Akses Premium' : 'Akses Dasar',
     },
   };
 }
@@ -225,9 +218,6 @@ export function canAccessFeature(
 ): boolean {
   if (entitlement.hasFullAccess && entitlement.tier === 'OWNER_LIFETIME') {
     return true;
-  }
-  if (entitlement.tier === 'PRO_AI') {
-    return PRO_AI_FEATURES.has(feature);
   }
   if (entitlement.tier === 'PREMIUM') {
     return PREMIUM_FEATURES.has(feature);

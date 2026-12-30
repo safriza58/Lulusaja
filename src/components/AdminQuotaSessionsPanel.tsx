@@ -11,7 +11,7 @@ import {
 interface UserEntitlementRow {
   userId: string;
   userEmail: string;
-  tier: 'FREE' | 'PREMIUM' | 'PRO_AI';
+  tier: 'FREE' | 'PREMIUM';
   status: 'active' | 'expired' | 'revoked';
   startsAt: string;
   expiresAt: string;
@@ -45,7 +45,7 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
 
   const [subUserId, setSubUserId] = useState('');
   const [subEmail, setSubEmail] = useState('');
-  const [subTier, setSubTier] = useState<'FREE' | 'PREMIUM' | 'PRO_AI'>('PREMIUM');
+  const [subTier, setSubTier] = useState<'FREE' | 'PREMIUM'>('PREMIUM');
   const [subDays, setSubDays] = useState(30);
 
   const [saving, setSaving] = useState(false);
@@ -274,7 +274,7 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
             <button
               type="submit"
               disabled={!isSuperAdmin || saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
             >
               <Save className="h-4 w-4" />
               {!isSuperAdmin ? 'Khusus Super Admin' : saving ? 'Menyimpan...' : 'Simpan Batas Kuota'}
@@ -290,7 +290,7 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
             </div>
             <div className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-5">
               <p className="text-xs text-[#606176] dark:text-[#B5B5CA]">Total Soal Unik Digunakan</p>
-              <p className="text-2xl font-bold font-mono tabular-nums text-[#5145B8] dark:text-[#A99CFF] mt-1">
+              <p className="text-2xl font-bold font-mono tabular-nums text-[#0F766E] dark:text-[#2DD4BF] mt-1">
                 {usage?.totalServed ?? 0}
               </p>
             </div>
@@ -403,7 +403,7 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
                         <span
                           className={`inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold ${
                             s.status === 'active'
-                              ? 'bg-[#EEEBFF] text-[#5145B8] dark:bg-[#5145B8]/25 dark:text-[#A99CFF]'
+                              ? 'bg-[#F0FDFA] text-[#0F766E] dark:bg-[#0F766E]/25 dark:text-[#2DD4BF]'
                               : s.status === 'submitted'
                                 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
                                 : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
@@ -430,8 +430,8 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
 
       {subTab === 'subscriptions' && (
         <div className="space-y-5">
-          <div className="rounded-[16px] border border-[#5145B8]/30 bg-[#EEEBFF]/60 dark:bg-[#5145B8]/12 p-4 flex items-start gap-3 text-xs text-[#191B30] dark:text-[#E5E5EE]">
-            <ShieldCheck className="h-4.5 w-4.5 text-[#5145B8] dark:text-[#A99CFF] shrink-0 mt-0.5" />
+          <div className="rounded-[16px] border border-[#0F766E]/30 bg-[#F0FDFA]/60 dark:bg-[#0F766E]/12 p-4 flex items-start gap-3 text-xs text-[#191B30] dark:text-[#E5E5EE]">
+            <ShieldCheck className="h-4.5 w-4.5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
             <p>
               Akun Owner Lifetime (<strong>{protectedOwner}</strong>) dilindungi permanen di server dan tidak dapat diturunkan atau dihapus melalui panel ini.
             </p>
@@ -442,8 +442,8 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
             className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-6 space-y-4"
           >
             <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 text-[#5145B8] dark:text-[#A99CFF]" />
-              <h3 className="text-sm font-bold text-[#191B30] dark:text-white">
+              <Users className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <h3 className="text-sm font-bold text-[#0F172A] dark:text-white">
                 Aktivasi / Ubah Status Langganan Pengguna Terverifikasi
               </h3>
             </div>
@@ -454,7 +454,7 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
                 placeholder="Firebase UID pengguna"
                 value={subUserId}
                 onChange={(e) => setSubUserId(e.target.value)}
-                className="rounded-lg border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#10101A] px-3 py-2 text-xs"
+                className="rounded-lg border border-[#E2E8F0] dark:border-[#273244] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs"
               />
               <input
                 type="email"
@@ -462,15 +462,14 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
                 placeholder="Email pengguna"
                 value={subEmail}
                 onChange={(e) => setSubEmail(e.target.value)}
-                className="rounded-lg border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#10101A] px-3 py-2 text-xs"
+                className="rounded-lg border border-[#E2E8F0] dark:border-[#273244] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs"
               />
               <select
                 value={subTier}
-                onChange={(e) => setSubTier(e.target.value as 'FREE' | 'PREMIUM' | 'PRO_AI')}
-                className="rounded-lg border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#10101A] px-3 py-2 text-xs"
+                onChange={(e) => setSubTier(e.target.value as 'FREE' | 'PREMIUM')}
+                className="rounded-lg border border-[#E2E8F0] dark:border-[#273244] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs"
               >
                 <option value="PREMIUM">PREMIUM</option>
-                <option value="PRO_AI">PRO AI</option>
                 <option value="FREE">FREE (Nonaktifkan)</option>
               </select>
               <input
@@ -481,23 +480,23 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
                 value={subTier === 'FREE' ? 0 : subDays}
                 onChange={(e) => setSubDays(Number(e.target.value))}
                 placeholder="Durasi (hari)"
-                className="rounded-lg border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#10101A] px-3 py-2 text-xs tabular-nums disabled:opacity-50"
+                className="rounded-lg border border-[#E2E8F0] dark:border-[#273244] bg-white dark:bg-[#0B1120] px-3 py-2 text-xs tabular-nums disabled:opacity-50"
               />
             </div>
             <button
               type="submit"
               disabled={!isSuperAdmin || saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 px-5 py-2 text-xs font-semibold text-white transition-colors"
             >
               <Save className="h-4 w-4" />
               {!isSuperAdmin ? 'Khusus Super Admin' : saving ? 'Menyimpan...' : 'Terapkan Status Langganan'}
             </button>
           </form>
 
-          <div className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] overflow-hidden">
+          <div className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-white dark:bg-[#111827] overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-[#F8F8FB] dark:bg-[#10101A]/60 text-[#606176] dark:text-[#B5B5CA]">
+                <thead className="bg-[#F8FAFC] dark:bg-[#0B1120]/60 text-[#475569] dark:text-[#94A3B8]">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Email</th>
                     <th className="px-5 py-3 font-semibold">UID</th>
@@ -506,27 +505,27 @@ export function AdminQuotaSessionsPanel({ isSuperAdmin }: { isSuperAdmin: boolea
                     <th className="px-5 py-3 font-semibold">Berakhir</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5E5EE] dark:divide-[#303044]">
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#273244]">
                   {entitlements.length === 0 ? (
                     <tr>
-                      <td colSpan={5} className="px-5 py-8 text-center text-[#606176] dark:text-[#B5B5CA]">
+                      <td colSpan={5} className="px-5 py-8 text-center text-[#475569] dark:text-[#94A3B8]">
                         Belum ada langganan pengguna aktif yang tersimpan.
                       </td>
                     </tr>
                   ) : (
                     entitlements.map((e) => (
                       <tr key={e.userId}>
-                        <td className="px-5 py-3 font-medium text-[#191B30] dark:text-white">
+                        <td className="px-5 py-3 font-medium text-[#0F172A] dark:text-white">
                           {e.userEmail}
                         </td>
-                        <td className="px-5 py-3 font-mono text-[#606176] dark:text-[#B5B5CA]">
+                        <td className="px-5 py-3 font-mono text-[#475569] dark:text-[#94A3B8]">
                           {e.userId.slice(0, 14)}
                         </td>
-                        <td className="px-5 py-3 font-semibold text-[#5145B8] dark:text-[#A99CFF]">
+                        <td className="px-5 py-3 font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                           {e.tier}
                         </td>
                         <td className="px-5 py-3">{e.status}</td>
-                        <td className="px-5 py-3 tabular-nums text-[#606176] dark:text-[#B5B5CA]">
+                        <td className="px-5 py-3 tabular-nums text-[#475569] dark:text-[#94A3B8]">
                           {new Date(e.expiresAt).toLocaleDateString('id-ID')}
                         </td>
                       </tr>

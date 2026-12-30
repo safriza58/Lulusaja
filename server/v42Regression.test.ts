@@ -78,7 +78,7 @@ test('V4.2 #2: verified primary owner gets permanent OWNER_LIFETIME access acros
     subscriptionTier: 'FREE',
   });
 
-  for (const feature of ['premium_questions', 'exclusive_tryouts', 'advanced_analytics', 'ai_tutor', 'future_premium'] as const) {
+  for (const feature of ['premium_questions', 'exclusive_tryouts', 'advanced_analytics', 'predictive_2027', 'future_premium'] as const) {
     const res = authorizeFeature(owner, feature);
     assert.equal(res.allowed, true, `Owner must bypass ${feature}`);
     assert.equal(res.entitlement.tier, 'OWNER_LIFETIME');
@@ -87,26 +87,24 @@ test('V4.2 #2: verified primary owner gets permanent OWNER_LIFETIME access acros
   }
 });
 
-test('V4.2 #3: premium endpoints allow PREMIUM/PRO_AI/OWNER and deny guest/FREE', () => {
+test('V4.2 #3: premium endpoints allow PREMIUM/OWNER and deny guest/FREE', () => {
   const freeUser = makeUser({ subscriptionTier: 'FREE' });
   const premiumUser = makeUser({ uid: 'u-prem', subscriptionTier: 'PREMIUM' });
-  const proAiUser = makeUser({ uid: 'u-pro', subscriptionTier: 'PRO_AI' });
   const premiumPkg = INITIAL_EXAM_PACKAGES.find((p) => p.isPremium)!;
 
   assert.equal(authorizeFeature(undefined, 'premium_questions').statusCode, 401);
   assert.equal(authorizeFeature(freeUser, 'premium_questions').statusCode, 403);
   assert.equal(authorizeFeature(premiumUser, 'premium_questions').allowed, true);
-  assert.equal(authorizeFeature(proAiUser, 'advanced_analytics').allowed, true);
+  assert.equal(authorizeFeature(premiumUser, 'advanced_analytics').allowed, true);
 
   assert.equal(authorizeExamPackage(premiumPkg, undefined).statusCode, 401);
   assert.equal(authorizeExamPackage(premiumPkg, freeUser).statusCode, 403);
   assert.equal(authorizeExamPackage(premiumPkg, premiumUser).allowed, true);
 });
 
-test('V4.2 #4: Pro AI endpoint allows PRO_AI and OWNER_LIFETIME, denies guest/FREE/PREMIUM', () => {
+test('V4.2 #4: predictive 2027 & exclusive tryouts allow PREMIUM and OWNER_LIFETIME, deny guest/FREE', () => {
   const freeUser = makeUser({ subscriptionTier: 'FREE' });
   const premiumUser = makeUser({ uid: 'u-prem', subscriptionTier: 'PREMIUM' });
-  const proAiUser = makeUser({ uid: 'u-pro', subscriptionTier: 'PRO_AI' });
   const owner = makeUser({
     uid: 'owner-1',
     email: PRIMARY_OWNER_EMAIL,
@@ -118,11 +116,10 @@ test('V4.2 #4: Pro AI endpoint allows PRO_AI and OWNER_LIFETIME, denies guest/FR
     customClaimEntitlement: 'OWNER_LIFETIME',
   });
 
-  assert.equal(authorizeFeature(undefined, 'ai_tutor').statusCode, 401);
-  assert.equal(authorizeFeature(freeUser, 'ai_tutor').statusCode, 403);
-  assert.equal(authorizeFeature(premiumUser, 'ai_tutor').statusCode, 403);
-  assert.equal(authorizeFeature(proAiUser, 'ai_tutor').allowed, true);
-  assert.equal(authorizeFeature(owner, 'ai_tutor').allowed, true);
+  assert.equal(authorizeFeature(undefined, 'predictive_2027').statusCode, 401);
+  assert.equal(authorizeFeature(freeUser, 'predictive_2027').statusCode, 403);
+  assert.equal(authorizeFeature(premiumUser, 'predictive_2027').allowed, true);
+  assert.equal(authorizeFeature(owner, 'predictive_2027').allowed, true);
 });
 
 test('V4.2 #5: unauthorized subscription bypass and confidential answer leakage are blocked', () => {
@@ -135,7 +132,7 @@ test('V4.2 #5: unauthorized subscription bypass and confidential answer leakage 
     isPrimaryOwner: false,
     subscriptionTier: 'FREE',
   });
-  assert.equal(authorizeFeature(spoofedOwner, 'ai_tutor').allowed, false);
+  assert.equal(authorizeFeature(spoofedOwner, 'exclusive_tryouts').allowed, false);
   assert.equal(authorizeFeature(spoofedOwner, 'premium_questions').allowed, false);
 
   // Draft items must never enter the confidential exam pool

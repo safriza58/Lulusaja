@@ -77,13 +77,13 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
             Ringkasan Orisinal · Lembar Kerja · Tautan Resmi .go.id
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             Perpustakaan Digital
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Akses buku saku rumus TIU, ringkasan TWK, strategi TKP, checklist belajar, dan dokumen referensi resmi.
           </p>
         </div>
@@ -92,7 +92,7 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap self-start"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white whitespace-nowrap self-start"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah Pustaka
@@ -206,7 +206,7 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
               <button
                 type="button"
                 onClick={() => setSelected(item)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-1.5 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-1.5 text-xs font-semibold text-white"
               >
                 <BookOpen className="h-3.5 w-3.5" />
                 Baca
@@ -226,7 +226,7 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
                   href={item.officialUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline ml-auto"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline ml-auto"
                 >
                   Portal Resmi
                   <ExternalLink className="h-3 w-3" />
@@ -246,7 +246,7 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {selected.category} · {selected.estimatedReadMinutes} mnt baca · {selected.updatedAt}
                 </p>
-                <h2 className="text-xl font-bold text-navy-900 dark:text-white mt-1">
+                <h2 className="text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-1">
                   {selected.title}
                 </h2>
               </div>
@@ -276,7 +276,7 @@ export function DigitalLibraryView({ items, isAdmin, onAddItem }: DigitalLibrary
               <button
                 type="button"
                 onClick={() => setSelected(null)}
-                className="rounded-lg bg-navy-900 dark:bg-blue-700 px-4 py-2 text-xs font-semibold text-white"
+                className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
               >
                 Tutup
               </button>

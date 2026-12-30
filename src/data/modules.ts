@@ -187,7 +187,7 @@ export const LEARNING_ROADMAP = [
   {
     step: 3,
     title: 'Penguatan Submateri Lemah',
-    desc: 'Fokuskan latihan adaptif dan diskusi AI Tutor pada topik dengan akurasi di bawah 65%.',
+    desc: 'Fokuskan latihan adaptif dan pengulangan Buku Kesalahan pada topik dengan akurasi di bawah 65%.',
     duration: 'Minggu 5–6',
   },
   {

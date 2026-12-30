@@ -20,14 +20,14 @@ export interface QuotaStatusDTO {
   actorType: QuotaActorType;
   actorKeyHash: string;
   dateKey: string; // YYYY-MM-DD in WIB (Asia/Jakarta)
-  limit: number | null; // null = unlimited (Premium / Pro AI / Owner Lifetime)
+  limit: number | null; // null = unlimited (Premium / Owner Lifetime)
   used: number;
   remaining: number | null; // null = unlimited
   resetAtIso: string; // UTC ISO of next 00:00:00 WIB
   resetLabelWib: string; // e.g. "00.00 WIB"
   isUnlimited: boolean;
   isExhausted: boolean;
-  tier: 'FREE' | 'PREMIUM' | 'PRO_AI' | 'OWNER_LIFETIME';
+  tier: 'FREE' | 'PREMIUM' | 'OWNER_LIFETIME';
   subscriptionExpiresAt: string | null;
   anonToken?: string;
 }
@@ -179,7 +179,7 @@ export function buildQuotaStatus(params: {
   actorKeyHash: string;
   servedCountToday: number;
   dailyFreeLimit: number;
-  tier: 'FREE' | 'PREMIUM' | 'PRO_AI' | 'OWNER_LIFETIME';
+  tier: 'FREE' | 'PREMIUM' | 'OWNER_LIFETIME';
   subscriptionExpiresAt?: string | null;
   nowMs?: number;
   anonToken?: string;

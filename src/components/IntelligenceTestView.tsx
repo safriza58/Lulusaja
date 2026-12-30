@@ -534,12 +534,12 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
             fill="none"
             className="pointer-events-none absolute right-0 top-0 h-full w-auto opacity-[0.14]"
           >
-            <circle cx="640" cy="140" r="110" stroke="#A99CFF" strokeWidth="1" />
-            <circle cx="640" cy="140" r="65" stroke="#5145B8" strokeWidth="1.2" />
-            <path d="M530 140H750M640 30V250M562 62L718 218M718 62L562 218" stroke="#A99CFF" strokeWidth="0.9" />
+            <circle cx="640" cy="140" r="110" stroke="#2DD4BF" strokeWidth="1" />
+            <circle cx="640" cy="140" r="65" stroke="#0F766E" strokeWidth="1.2" />
+            <path d="M530 140H750M640 30V250M562 62L718 218M718 62L562 218" stroke="#2DD4BF" strokeWidth="0.9" />
           </svg>
           <div className="relative z-10 max-w-2xl space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#A99CFF]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#2DD4BF]">
               {INTELLIGENCE_TEST_TITLE}
             </p>
             <h1 className="text-2xl sm:text-4xl font-bold tracking-tight [text-wrap:balance]">
@@ -557,7 +557,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                 type="button"
                 disabled={loading}
                 onClick={handleStartTest}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-60 px-6 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 px-6 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
               >
                 <Play className="h-4 w-4" />
                 {loading ? 'Menyiapkan 80 Soal...' : 'Mulai Tes'}
@@ -567,9 +567,9 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                 <button
                   type="button"
                   onClick={handleResumeActive}
-                  className="inline-flex items-center gap-2 rounded-lg border border-blue-400/60 bg-blue-950/60 hover:bg-blue-900/60 px-5 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#14B8A6]/60 bg-[#0F766E]/30 hover:bg-[#0F766E]/50 px-5 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
                 >
-                  <Clock className="h-4 w-4 text-[#A99CFF]" />
+                  <Clock className="h-4 w-4 text-[#2DD4BF]" />
                   Lanjutkan Sesi Aktif
                 </button>
               )}
@@ -580,7 +580,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                   loadHistory();
                   setStage('history');
                 }}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-600 hover:border-[#A99CFF] px-5 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-600 hover:border-[#2DD4BF] px-5 py-2.5 text-sm font-semibold text-white transition-colors whitespace-nowrap"
               >
                 <History className="h-4 w-4" />
                 Riwayat Hasil ({historyList.length})
@@ -636,7 +636,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
               >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-[#191B30] dark:text-white">{d.name}</h3>
-                  <span className="text-xs font-semibold tabular-nums text-[#5145B8] dark:text-[#A99CFF]">
+                  <span className="text-xs font-semibold tabular-nums text-[#0F766E] dark:text-[#2DD4BF]">
                     {d.availableCount} soal
                   </span>
                 </div>
@@ -696,7 +696,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
             <span className="text-sm font-bold text-[#191B30] dark:text-white tabular-nums whitespace-nowrap">
               Soal {currentIndex + 1} / {questions.length}
             </span>
-            <span className="text-xs font-semibold text-[#5145B8] dark:text-[#A99CFF] whitespace-nowrap">
+            <span className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] whitespace-nowrap">
               {getDomainLabel(currentQuestion.domain)}
             </span>
             <SaveStatusBadge status={saveState} className="hidden sm:inline-flex" />
@@ -716,7 +716,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
             <button
               type="button"
               onClick={() => setConfirmEndOpen(true)}
-              className="rounded-lg bg-[#191B30] hover:bg-slate-800 dark:bg-[#5145B8] dark:hover:bg-[#4338A0] px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
+              className="rounded-lg bg-[#191B30] hover:bg-slate-800 dark:bg-[#0F766E] dark:hover:bg-[#115E59] px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
             >
               Akhiri Tes
             </button>
@@ -726,7 +726,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
         {/* Linear Progress Bar */}
         <div className="h-1.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
           <div
-            className="h-full bg-[#5145B8] transition-all duration-300"
+            className="h-full bg-[#0F766E] transition-all duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
@@ -736,9 +736,9 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
           <article className="lg:col-span-8 rounded-2xl border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-5 sm:p-6 space-y-5">
             {/* Working Memory Timed Stimulus Box */}
             {memStim && (
-              <div className="rounded-xl border border-[#8073E5]/30 dark:border-blue-900 bg-[#EEEBFF] dark:bg-[#A99CFF]/12 p-5 space-y-3">
+              <div className="rounded-xl border border-[#14B8A6]/30 dark:border-[#14B8A6]/35 bg-[#F0FDFA] dark:bg-[#2DD4BF]/12 p-5 space-y-3">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#5145B8] dark:text-[#A99CFF]">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#0F766E] dark:text-[#2DD4BF]">
                     {memPhase === 'hidden' ? (
                       <EyeOff className="h-4 w-4" />
                     ) : (
@@ -769,7 +769,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     <button
                       type="button"
                       onClick={handleRevealMemoryStimulus}
-                      className="inline-flex items-center gap-2 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-4 py-2 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
                     >
                       <Eye className="h-4 w-4" />
                       Tampilkan Stimulus ({memStim.displaySeconds} detik)
@@ -790,7 +790,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     {memStim.items.map((item, idx) => (
                       <div
                         key={idx}
-                        className="rounded-lg border border-[#5145B8]/30 bg-white dark:bg-[#191927] px-4 py-3 text-center text-base sm:text-lg font-bold tabular-nums text-[#191B30] dark:text-white"
+                        className="rounded-lg border border-[#0F766E]/30 bg-white dark:bg-[#191927] px-4 py-3 text-center text-base sm:text-lg font-bold tabular-nums text-[#191B30] dark:text-white"
                       >
                         {item}
                       </div>
@@ -845,14 +845,14 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                       onClick={() => handleSelectOption(opt.optionId)}
                       className={`rounded-xl border p-3 flex flex-col items-center gap-2 transition-colors ${
                         selected
-                          ? 'border-[#5145B8] bg-[#EEEBFF] dark:bg-[#A99CFF]/14 ring-1 ring-[#5145B8]'
-                          : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#A99CFF]'
+                          ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#2DD4BF]/14 ring-1 ring-[#0F766E]'
+                          : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#2DD4BF]'
                       }`}
                     >
                       <VisualCellSvg item={visualOpt.cell} sizePx={76} label={`Opsi ${opt.key}`} />
                       <span
                         className={`text-xs font-bold ${
-                          selected ? 'text-[#5145B8] dark:text-[#A99CFF]' : 'text-[#191B30] dark:text-white'
+                          selected ? 'text-[#0F766E] dark:text-[#2DD4BF]' : 'text-[#191B30] dark:text-white'
                         }`}
                       >
                         Pilihan {opt.key}
@@ -869,14 +869,14 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     onClick={() => handleSelectOption(opt.optionId)}
                     className={`w-full text-left rounded-xl border px-4 py-3 flex items-start gap-3 transition-colors disabled:opacity-50 ${
                       selected
-                        ? 'border-[#5145B8] bg-[#EEEBFF] dark:bg-[#A99CFF]/14 ring-1 ring-[#5145B8]'
-                        : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#A99CFF]'
+                        ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#2DD4BF]/14 ring-1 ring-[#0F766E]'
+                        : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#2DD4BF]'
                     }`}
                   >
                     <span
                       className={`inline-flex h-6 w-6 rounded-md text-xs font-bold items-center justify-center shrink-0 mt-0.5 ${
                         selected
-                          ? 'bg-[#5145B8] text-white'
+                          ? 'bg-[#0F766E] text-white'
                           : 'bg-slate-100 dark:bg-slate-800 text-[#191B30] dark:text-slate-200'
                       }`}
                     >
@@ -925,7 +925,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     setConfirmEndOpen(true);
                   }
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-4 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
               >
                 {currentIndex < questions.length - 1 ? 'Berikutnya' : 'Selesai'}
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -964,11 +964,11 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     onClick={() => handleNavigateQuestion(idx)}
                     className={`h-8 rounded-md text-xs font-semibold tabular-nums border transition-colors ${
                       isCurrent
-                        ? 'border-[#191B30] bg-[#191B30] text-white dark:border-[#A99CFF] dark:bg-[#5145B8]'
+                        ? 'border-[#191B30] bg-[#191B30] text-white dark:border-[#2DD4BF] dark:bg-[#0F766E]'
                         : isFlagged
                           ? 'border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
                           : isAnswered
-                            ? 'border-blue-300 bg-[#EEEBFF] text-[#5145B8] dark:border-blue-800 dark:bg-[#A99CFF]/14 dark:text-[#A99CFF]'
+                            ? 'border-[#14B8A6] bg-[#F0FDFA] text-[#0F766E] dark:border-[#14B8A6]/60 dark:bg-[#2DD4BF]/14 dark:text-[#2DD4BF]'
                             : 'border-[#E5E5EE] dark:border-[#303044] text-[#606176] hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
@@ -1011,7 +1011,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                   type="button"
                   disabled={submitting}
                   onClick={handleSubmitAttempt}
-                  className="rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
+                  className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
                 >
                   {submitting ? 'Menghitung...' : 'Ya, Akhiri & Lihat Hasil'}
                 </button>
@@ -1042,7 +1042,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#5145B8] dark:text-[#A99CFF]">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F766E] dark:text-[#2DD4BF]">
               Laporan Hasil · {activeResult.testVersionLabel}
             </p>
             <h1 className="text-2xl font-bold text-[#191B30] dark:text-white mt-0.5">
@@ -1061,7 +1061,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
             <button
               type="button"
               onClick={() => setStage('landing')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-4 py-2 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
             >
               <RotateCcw className="h-4 w-4" />
               Kembali / Tes Ulang
@@ -1087,7 +1087,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
           </div>
           <div className="rounded-xl border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-4">
             <p className="text-xs text-[#606176] dark:text-[#B5B5CA]">Akurasi</p>
-            <p className="text-2xl font-bold tabular-nums text-[#5145B8] dark:text-[#A99CFF] mt-1">
+            <p className="text-2xl font-bold tabular-nums text-[#0F766E] dark:text-[#2DD4BF] mt-1">
               {activeResult.accuracyPercent}%
             </p>
           </div>
@@ -1123,7 +1123,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                   <PolarGrid stroke="#CBD5E1" />
                   <PolarAngleAxis dataKey="domain" tick={{ fontSize: 11, fill: '#606176' }} />
                   <PolarRadiusAxis domain={[0, 100]} tick={{ fontSize: 10 }} />
-                  <Radar name="Akurasi (%)" dataKey="akurasi" stroke="#5145B8" fill="#5145B8" fillOpacity={0.28} />
+                  <Radar name="Akurasi (%)" dataKey="akurasi" stroke="#0F766E" fill="#0F766E" fillOpacity={0.28} />
                   <Tooltip />
                 </RadarChart>
               </ResponsiveContainer>
@@ -1145,7 +1145,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                   />
                   <YAxis tick={{ fontSize: 11, fill: '#606176' }} />
                   <Tooltip />
-                  <Bar dataKey="correct" name="Benar" fill="#5145B8" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="correct" name="Benar" fill="#0F766E" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="total" name="Total Soal" fill="#CBD5E1" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
@@ -1178,7 +1178,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
             </ul>
           </div>
           <div className="rounded-2xl border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-5 space-y-2.5">
-            <h3 className="text-sm font-bold text-[#5145B8] dark:text-[#A99CFF]">
+            <h3 className="text-sm font-bold text-[#0F766E] dark:text-[#2DD4BF]">
               Rekomendasi Pengembangan
             </h3>
             <ul className="space-y-1.5 text-xs text-[#191B30] dark:text-[#B5B5CA] leading-relaxed list-disc pl-4">
@@ -1192,7 +1192,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
         {/* Psychometric / Research Layer Transparency Box (strictly disabled) */}
         <section className="rounded-2xl border border-[#E5E5EE] dark:border-[#303044] bg-[#F8F8FB] dark:bg-[#191927]/60 p-5 space-y-2">
           <div className="flex items-center gap-2 text-xs font-bold text-[#191B30] dark:text-white">
-            <ShieldCheck className="h-4 w-4 text-[#5145B8] dark:text-[#A99CFF]" />
+            <ShieldCheck className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF]" />
             <span>Status Kalibrasi Psikometrik (IRT 2PL & Konversi Skor IQ)</span>
           </div>
           <p className="text-xs text-[#606176] dark:text-[#B5B5CA] leading-relaxed">
@@ -1230,7 +1230,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                     onClick={() => setReviewFilter(key)}
                     className={`rounded-lg px-3 py-1.5 text-xs font-semibold border ${
                       reviewFilter === key
-                        ? 'border-[#5145B8] bg-[#5145B8] text-white'
+                        ? 'border-[#0F766E] bg-[#0F766E] text-white'
                         : 'border-[#E5E5EE] dark:border-[#303044] text-[#606176]'
                     }`}
                   >
@@ -1305,7 +1305,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
         <button
           type="button"
           onClick={() => setStage('landing')}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-4 py-2 text-xs font-semibold text-white"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
         >
           <Brain className="h-4 w-4" />
           Kembali ke Halaman Tes
@@ -1351,7 +1351,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                   <td className="p-4 font-bold tabular-nums text-[#191B30] dark:text-white whitespace-nowrap">
                     {r.rawScore}/{r.totalQuestions}
                   </td>
-                  <td className="p-4 font-semibold tabular-nums text-[#5145B8] dark:text-[#A99CFF] whitespace-nowrap">
+                  <td className="p-4 font-semibold tabular-nums text-[#0F766E] dark:text-[#2DD4BF] whitespace-nowrap">
                     {r.accuracyPercent}%
                   </td>
                   <td className="p-4 tabular-nums text-[#606176] dark:text-[#B5B5CA] whitespace-nowrap">
@@ -1365,7 +1365,7 @@ export function IntelligenceTestView({ isAuthenticated }: { isAuthenticated: boo
                         setShowReview(false);
                         setStage('result');
                       }}
-                      className="text-xs font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline"
+                      className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
                     >
                       Lihat Laporan →
                     </button>

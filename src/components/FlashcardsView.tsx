@@ -72,13 +72,13 @@ export function FlashcardsView({ progress, onUpdateProgress }: FlashcardsViewPro
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
             Pengulangan Berjarak Otomatis · Kartu Statis Terverifikasi
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             Flashcard Pintar
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Ketuk kartu untuk melihat jawaban dan nilai tingkat penguasaan agar jadwal ulang diatur otomatis.
           </p>
         </div>
@@ -112,8 +112,8 @@ export function FlashcardsView({ progress, onUpdateProgress }: FlashcardsViewPro
             }}
             className={`rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap ${
               filterCat === t.id
-                ? 'bg-white dark:bg-slate-900 text-navy-900 dark:text-white shadow-xs'
-                : 'text-slate-600 dark:text-slate-400'
+                ? 'bg-white dark:bg-slate-900 text-[#0F172A] dark:text-[#F8FAFC] shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             {t.label}
@@ -123,7 +123,7 @@ export function FlashcardsView({ progress, onUpdateProgress }: FlashcardsViewPro
 
       {!current ? (
         <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-10 text-center">
-          <p className="text-sm font-semibold text-navy-900 dark:text-white">
+          <p className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
             {filterCat === 'FAV'
               ? 'Belum ada flashcard favorit. Tandai bintang pada kartu yang ingin Anda ulang.'
               : 'Semua kartu pada filter ini sudah selesai diulang untuk sementara.'}
@@ -145,10 +145,10 @@ export function FlashcardsView({ progress, onUpdateProgress }: FlashcardsViewPro
             type="button"
             onClick={() => setFlipped((v) => !v)}
             aria-label={flipped ? 'Tampilkan pertanyaan kartu' : 'Balik kartu untuk melihat jawaban'}
-            className="w-full min-h-[260px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-left flex flex-col justify-between transition-transform duration-200 hover:border-blue-400 dark:hover:border-blue-600 active:scale-[0.99]"
+            className="w-full min-h-[260px] rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-8 text-left flex flex-col justify-between transition-transform duration-200 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] active:scale-[0.99]"
           >
             <div className="flex items-center justify-between w-full">
-              <span className="text-xs font-semibold text-blue-700 dark:text-blue-400">
+              <span className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                 {flipped ? 'Jawaban & Penjelasan' : 'Pertanyaan'}
               </span>
               <span className="inline-flex items-center gap-1 text-xs text-slate-400">

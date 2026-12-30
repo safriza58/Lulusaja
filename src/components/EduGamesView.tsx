@@ -141,20 +141,20 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-medium text-blue-700 dark:text-blue-400">
-            Latihan Ringan Tanpa Kuota AI · Skor Tersimpan Lokal
+          <p className="text-xs font-medium text-[#0F766E] dark:text-[#2DD4BF]">
+            Latihan Ringan Tanpa Batas · Skor Tersimpan Lokal
           </p>
-          <h1 className="text-2xl font-bold text-navy-900 dark:text-white mt-0.5">
+          <h1 className="text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-0.5">
             Game Edukasi CPNS
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
             Asah kecepatan berhitung, pola figural, dan hafalan pilar kebangsaan lewat 8 permainan singkat.
           </p>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 tabular-nums">
           <Trophy className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-          <span>Total Skor Terbaik: <strong className="text-navy-900 dark:text-white">{totalBest}</strong></span>
+          <span>Total Skor Terbaik: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{totalBest}</strong></span>
         </div>
       </div>
 
@@ -165,21 +165,21 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
               key={g.id}
               type="button"
               onClick={() => startGame(g.id)}
-              className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-blue-500 p-5 flex flex-col justify-between gap-4 transition-colors"
+              className="text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-5 flex flex-col justify-between gap-4 transition-colors"
             >
               <div>
                 <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                   {g.category}
                   {bestScores[g.id] !== undefined ? ` · Terbaik ${bestScores[g.id]}` : ''}
                 </p>
-                <h2 className="text-base font-bold text-navy-900 dark:text-white mt-1">
+                <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC] mt-1">
                   {g.title}
                 </h2>
-                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
                   {g.desc}
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-400">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                 <Play className="h-3.5 w-3.5" />
                 {g.id === 'ranking-harian' ? 'Lihat Skor' : 'Mulai'}
               </span>
@@ -189,13 +189,13 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
       ) : activeGame === 'ranking-harian' ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-navy-900 dark:text-white">
+            <h2 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Rekor Pribadi Harian — {playerName}
             </h2>
             <button
               type="button"
               onClick={() => setActiveGame(null)}
-              className="text-xs font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+              className="text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline"
             >
               Kembali ke Daftar Game
             </button>
@@ -248,7 +248,7 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
                 <button
                   type="button"
                   onClick={() => startGame(activeGame)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Main Lagi
@@ -280,7 +280,7 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
                       >
                         <svg
                           viewBox="0 0 40 40"
-                          className="h-9 w-9 text-blue-700 dark:text-blue-400"
+                          className="h-9 w-9 text-[#0F766E] dark:text-[#2DD4BF]"
                           style={{ transform: `rotate(${deg}deg)` }}
                           aria-label={`Arah ${deg} derajat`}
                         >
@@ -288,13 +288,13 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
                         </svg>
                       </div>
                     ))}
-                    <div className="h-16 w-16 rounded-xl border border-dashed border-blue-400 flex items-center justify-center text-lg font-bold text-blue-700 dark:text-blue-400">
+                    <div className="h-16 w-16 rounded-xl border border-dashed border-[#0F766E] dark:border-[#2DD4BF] flex items-center justify-center text-lg font-bold text-[#0F766E] dark:text-[#2DD4BF]">
                       ?
                     </div>
                   </div>
                 )}
 
-                <h2 className="text-lg font-bold text-navy-900 dark:text-white leading-snug">
+                <h2 className="text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
                   {item.prompt}
                 </h2>
 
@@ -304,7 +304,7 @@ export function EduGamesView({ bestScores, onRecordGameScore, playerName }: EduG
                       key={opt}
                       type="button"
                       onClick={() => answerQuestion(idx)}
-                      className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-blue-500 bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm font-semibold text-navy-900 dark:text-white text-left transition-colors"
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] bg-slate-50 dark:bg-slate-800 px-4 py-3 text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC] text-left transition-colors"
                     >
                       {opt}
                     </button>

@@ -495,7 +495,7 @@ export function OnboardingModal({
       <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-6 shadow-xl space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Compass className="h-5 w-5 text-[#5145B8] dark:text-[#A99CFF] shrink-0" />
+            <Compass className="h-5 w-5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0" />
             <div className="min-w-0">
               <h2 className="font-heading text-lg font-bold text-[#191B30] dark:text-white">
                 {step === 'prefs'
@@ -544,7 +544,7 @@ export function OnboardingModal({
                     onClick={() => setCurrentLevel(l.id)}
                     className={`w-full text-left rounded-xl border px-4 py-3 transition-colors ${
                       currentLevel === l.id
-                        ? 'border-[#5145B8] bg-[#EEEBFF] dark:bg-[#A99CFF]/15 dark:border-[#A99CFF]'
+                        ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#2DD4BF]/15 dark:border-[#2DD4BF]'
                         : 'border-[#E5E5EE] dark:border-[#303044] hover:bg-[#F8F8FB] dark:hover:bg-[#212134]'
                     }`}
                   >
@@ -611,7 +611,7 @@ export function OnboardingModal({
                     onClick={() => setDiagnosticSize(s.size)}
                     className={`rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
                       diagnosticSize === s.size && s.enabled
-                        ? 'border-[#5145B8] bg-[#EEEBFF] dark:bg-[#5145B8]/20 text-[#5145B8] dark:text-[#A99CFF] font-semibold'
+                        ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#0F766E]/20 text-[#0F766E] dark:text-[#2DD4BF] font-semibold'
                         : 'border-[#E5E5EE] dark:border-[#303044] text-[#606176] dark:text-[#B5B5CA]'
                     } ${!s.enabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                   >
@@ -647,7 +647,7 @@ export function OnboardingModal({
                   type="button"
                   disabled={diagnosticQuestions.length === 0 || startingDiag}
                   onClick={() => void handleStartDiagnostic()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white"
                 >
                   {startingDiag
                     ? 'Menyiapkan...'
@@ -661,9 +661,9 @@ export function OnboardingModal({
 
         {step === 'diagnostic' && currentDiagQ && (
           <div className="space-y-4">
-            <div className="h-1.5 rounded-full bg-[#EEEBFF] dark:bg-[#212134] overflow-hidden">
+            <div className="h-1.5 rounded-full bg-[#F0FDFA] dark:bg-[#212134] overflow-hidden">
               <div
-                className="h-full bg-[#5145B8] transition-all"
+                className="h-full bg-[#0F766E] transition-all"
                 style={{ width: `${((diagIdx + 1) / activeItems.length) * 100}%` }}
               />
             </div>
@@ -684,8 +684,8 @@ export function OnboardingModal({
                     onClick={() => void handleSelectDiagnostic(currentDiagQ.id, opt.key)}
                     className={`w-full text-left rounded-xl border px-4 py-3 text-sm transition-colors disabled:opacity-60 ${
                       selected
-                        ? 'border-[#5145B8] bg-[#EEEBFF] dark:bg-[#5145B8]/20 text-[#191B30] dark:text-white'
-                        : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#5145B8] hover:bg-[#EEEBFF]/50 dark:hover:bg-[#5145B8]/10 text-[#191B30] dark:text-white'
+                        ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#0F766E]/20 text-[#191B30] dark:text-white'
+                        : 'border-[#E5E5EE] dark:border-[#303044] hover:border-[#0F766E] hover:bg-[#F0FDFA]/50 dark:hover:bg-[#0F766E]/10 text-[#191B30] dark:text-white'
                     }`}
                   >
                     <span className="font-bold mr-2">{opt.key}.</span>
@@ -732,7 +732,7 @@ export function OnboardingModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-6 py-2.5 text-sm font-semibold text-white"
+              className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-6 py-2.5 text-sm font-semibold text-white"
             >
               Buka Dasbor Personal
             </button>

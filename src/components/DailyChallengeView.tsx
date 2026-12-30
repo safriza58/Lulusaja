@@ -99,7 +99,7 @@ export function DailyChallengeView({
                 onClick={() => setActiveIndex(idx)}
                 className={`h-8 w-8 rounded-lg text-xs font-mono font-semibold transition-colors border ${
                   isCurrent
-                    ? 'border-blue-700 bg-blue-700 text-white'
+                    ? 'border-[#0F766E] bg-[#0F766E] text-white'
                     : ans
                       ? ans.isCorrect
                         ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
@@ -120,7 +120,7 @@ export function DailyChallengeView({
           <div className="flex items-start gap-3">
             <CheckCircle2 className="h-6 w-6 text-emerald-600 shrink-0 mt-0.5" />
             <div>
-              <h2 className="text-base font-bold text-navy-900 dark:text-white">
+              <h2 className="text-base font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                 Tantangan Hari Ini Selesai! ({correctCount}/{totalCount} tepat)
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
@@ -143,7 +143,7 @@ export function DailyChallengeView({
             <button
               type="button"
               onClick={onOpenMistakes}
-              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-navy-900 dark:text-white whitespace-nowrap"
+              className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-[#0F172A] dark:text-[#F8FAFC] whitespace-nowrap"
             >
               Tinjau Kesalahan
             </button>
@@ -156,7 +156,7 @@ export function DailyChallengeView({
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
             <span>
-              <strong className="text-blue-700 dark:text-blue-400">{currentQ.category}</strong> · {currentQ.subcategory} · {currentQ.difficulty} · Soal {activeIndex + 1}/{totalCount}
+              <strong className="text-[#0F766E] dark:text-[#2DD4BF]">{currentQ.category}</strong> · {currentQ.subcategory} · {currentQ.difficulty} · Soal {activeIndex + 1}/{totalCount}
             </span>
             <span className="inline-flex items-center gap-1">
               <CalendarCheck className="h-3.5 w-3.5 text-emerald-600" />
@@ -164,7 +164,7 @@ export function DailyChallengeView({
             </span>
           </div>
 
-          <p className="text-base font-medium text-navy-900 dark:text-white leading-relaxed">
+          <p className="text-base font-medium text-[#0F172A] dark:text-[#F8FAFC] leading-relaxed">
             {currentQ.prompt}
           </p>
 
@@ -210,7 +210,7 @@ export function DailyChallengeView({
                   : opt.key === currentQ.correctKey;
 
               let style =
-                'border-slate-200 dark:border-slate-700 hover:border-blue-500 hover:bg-blue-50/40 dark:hover:bg-blue-950/30';
+                'border-slate-200 dark:border-slate-700 hover:border-[#0F766E] hover:bg-[#F0FDFA] dark:hover:bg-[#0F766E]/20';
               if (currentAnswer) {
                 if (isBest) {
                   style =
@@ -234,7 +234,7 @@ export function DailyChallengeView({
                   <div className="flex items-start justify-between gap-2 text-sm">
                     <div>
                       <span className="font-bold mr-2">{opt.key}.</span>
-                      <span className="text-navy-900 dark:text-slate-100">{opt.text}</span>
+                      <span className="text-[#0F172A] dark:text-[#F8FAFC]">{opt.text}</span>
                     </div>
                     {currentAnswer && currentQ.category === 'TKP' && (
                       <span className="text-xs font-mono font-semibold text-slate-600 dark:text-slate-300 shrink-0">
@@ -243,7 +243,7 @@ export function DailyChallengeView({
                     )}
                   </div>
                   {currentAnswer && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">
                       {opt.explanation}
                     </p>
                   )}
@@ -254,7 +254,7 @@ export function DailyChallengeView({
 
           {currentAnswer && (
             <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4 space-y-2 text-xs leading-relaxed">
-              <p className="font-bold text-navy-900 dark:text-white">
+              <p className="font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                 {currentAnswer.isCorrect
                   ? currentQ.category === 'TKP'
                     ? `Pilihan sangat baik (Skor ${currentAnswer.earnedScore}/5)`
@@ -265,7 +265,7 @@ export function DailyChallengeView({
               </p>
               <p className="text-slate-700 dark:text-slate-300">{currentQ.detailedExplanation}</p>
               {currentQ.quickTip && (
-                <p className="text-slate-600 dark:text-slate-400">
+                <p className="text-slate-600 dark:text-slate-300">
                   <strong>Tips cepat:</strong> {currentQ.quickTip}
                 </p>
               )}
@@ -290,7 +290,7 @@ export function DailyChallengeView({
               <button
                 type="button"
                 onClick={() => setActiveIndex((i) => Math.min(totalCount - 1, i + 1))}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-xs font-semibold text-white"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-4 py-2 text-xs font-semibold text-white"
               >
                 Berikutnya
                 <ArrowRight className="h-3.5 w-3.5" />

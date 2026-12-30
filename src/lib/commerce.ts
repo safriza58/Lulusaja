@@ -4,7 +4,7 @@
  * Never fabricates QRIS codes, bank account numbers, or payment approvals.
  */
 
-export type PlanTierId = 'FREE' | 'PREMIUM' | 'PRO_AI' | 'SUPER_ADMIN';
+export type PlanTierId = 'FREE' | 'PREMIUM' | 'SUPER_ADMIN';
 export type BillingDurationDays = 0 | 30 | 90 | 365;
 
 export interface PlanPricingOption {
@@ -76,7 +76,7 @@ export interface InvoiceRecord {
   userId: string;
   userEmail: string;
   userName: string;
-  planId: 'PREMIUM' | 'PRO_AI';
+  planId: 'PREMIUM';
   planNameSnapshot: string;
   durationDaysSnapshot: 30 | 90 | 365;
   amountIdr: number; // Locked snapshot at creation time — price edits never alter existing invoices
@@ -91,7 +91,7 @@ export interface InvoiceRecord {
   reviewedBy?: string;
   reviewedAt?: string;
   activatedEntitlement?: {
-    tier: 'PREMIUM' | 'PRO_AI';
+    tier: 'PREMIUM';
     startsAt: string;
     expiresAt: string;
     durationDays: 30 | 90 | 365;
@@ -104,7 +104,7 @@ export interface InvoiceRecord {
 
 export interface UserSubscriptionEntitlement {
   userId: string;
-  tier: 'PREMIUM' | 'PRO_AI';
+  tier: 'PREMIUM';
   invoiceId: string;
   invoiceNumber: string;
   startsAt: string;
@@ -151,8 +151,8 @@ export function createDefaultPlansConfig(): SubscriptionPlanConfig[] {
     {
       id: 'PREMIUM',
       name: 'Premium',
-      tagline: 'Paket lengkap latihan & simulasi CAT penuh',
-      description: 'Latihan tanpa batas harian, bank soal Premium lengkap, simulasi CAT 110 soal, dan analitik mendalam.',
+      tagline: 'Paket lengkap latihan tanpa batas & simulasi CAT 110 soal',
+      description: 'Latihan tanpa batas harian, bank soal Premium lengkap, simulasi CAT 110 soal, pembahasan terstruktur, dan analitik mendalam.',
       badgeText: 'REKOMENDASI',
       dailyAiLimit: 0,
       dailyQuestionLimit: null,
@@ -161,9 +161,9 @@ export function createDefaultPlansConfig(): SubscriptionPlanConfig[] {
         'Latihan soal harian tanpa batas',
         'Akses seluruh bank soal Premium',
         'Simulasi CAT lengkap (termasuk 110 soal)',
-        'Tryout Premium & pembahasan lengkap',
-        'Analisis kemampuan mendalam',
-        'Buku Kesalahan & rekomendasi belajar personal',
+        'Tryout Nasional & pembahasan mendalam',
+        'Analisis kemampuan & pace waktu per submateri',
+        'Buku Kesalahan, Review Kilat & rekomendasi belajar personal',
       ],
       options: [
         { durationDays: 30, label: '30 Hari', priceIdr: 49000, promoPriceIdr: null, active: true },
@@ -174,40 +174,16 @@ export function createDefaultPlansConfig(): SubscriptionPlanConfig[] {
       updatedBy: 'Sistem',
     },
     {
-      id: 'PRO_AI',
-      name: 'Pro AI',
-      tagline: 'Seluruh akses Premium dengan pendamping AI Tutor',
-      description: 'Gabungan seluruh akses Premium ditambah AI Tutor Gemini, analisis kelemahan AI, dan rencana belajar personal.',
-      badgeText: null,
-      dailyAiLimit: 30,
-      dailyQuestionLimit: null,
-      isActive: true,
-      benefits: [
-        'Seluruh fitur paket Premium',
-        'AI Tutor Gemini sesuai kuota harian',
-        'Analisis kelemahan otomatis berbasis AI',
-        'Rencana belajar personal adaptif',
-        'Rekomendasi soal serupa sesuai kuota',
-      ],
-      options: [
-        { durationDays: 30, label: '30 Hari', priceIdr: 89000, promoPriceIdr: null, active: true },
-        { durationDays: 90, label: '90 Hari', priceIdr: 219000, promoPriceIdr: null, active: true },
-        { durationDays: 365, label: '365 Hari', priceIdr: 599000, promoPriceIdr: null, active: true },
-      ],
-      updatedAt: now,
-      updatedBy: 'Sistem',
-    },
-    {
       id: 'SUPER_ADMIN',
       name: 'Owner Lifetime',
       tagline: 'Akses penuh permanen khusus pemilik platform',
       description: 'Hak istimewa permanen tanpa biaya langganan untuk seluruh fitur saat ini dan masa depan.',
       badgeText: null,
-      dailyAiLimit: 200,
+      dailyAiLimit: 0,
       dailyQuestionLimit: null,
       isActive: true,
       benefits: [
-        'Seluruh fitur Gratis, Premium, dan Pro AI selamanya',
+        'Seluruh fitur Gratis dan Premium selamanya',
         'Panel Kontrol Owner, Manajemen Pembayaran, dan Bank Soal',
         'Mode Peserta, Kembali ke Admin, dan Pratinjau Paket',
         'Bebas biaya langganan (Rp0) & tanpa kedaluwarsa',
@@ -241,7 +217,7 @@ export function formatRupiah(amount: number): string {
 
 export function computeEffectivePlanPrice(
   plans: SubscriptionPlanConfig[],
-  planId: 'PREMIUM' | 'PRO_AI',
+  planId: 'PREMIUM',
   durationDays: 30 | 90 | 365
 ): {
   plan: SubscriptionPlanConfig;

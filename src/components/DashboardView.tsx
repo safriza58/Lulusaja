@@ -3,14 +3,14 @@ import {
   ArrowRight,
   Award,
   BookOpen,
-  Bot,
   CheckCircle2,
   Clock,
   Compass,
   Crown,
+  ExternalLink,
+  Landmark,
   NotebookPen,
   Play,
-  Sparkles,
   Timer,
 } from 'lucide-react';
 import {
@@ -41,6 +41,8 @@ import {
   type QuotaStatusDTO,
 } from '../lib/quota';
 import { computeMasteryStats } from '../lib/recommendations';
+import { OFFICIAL_PORTAL_SOURCES } from '../data/regulations';
+import { DEFAULT_2024_SKD_CONFIG } from '../lib/scoring';
 
 interface DashboardViewProps {
   profile: UserProfileData;
@@ -56,6 +58,7 @@ interface DashboardViewProps {
   insights: StudyInsights;
   dailyChallenge: DailyChallengeState | null;
   todayDateKey: string;
+  darkMode?: boolean;
   onNavigate: (view: AppView) => void;
   onStartPackage: (pkgId: string) => void;
   onResumeSession?: (session: ActiveSessionSummaryDTO) => void;
@@ -111,6 +114,7 @@ export function DashboardView({
   mistakeEntries,
   onboarding,
   insights,
+  darkMode = false,
   onNavigate,
   onResumeSession,
   onOpenOnboarding,
@@ -243,17 +247,14 @@ export function DashboardView({
       : quota?.tier ?? entitlement?.tier ?? 'FREE';
 
   const isOwner = effectiveTier === 'OWNER_LIFETIME';
-  const isProAi = effectiveTier === 'PRO_AI';
   const isPremium = effectiveTier === 'PREMIUM';
   const isFree = effectiveTier === 'FREE';
 
   const planBadgeLabel = isOwner
     ? 'Owner Lifetime'
-    : isProAi
-      ? 'Pro AI'
-      : isPremium
-        ? 'Premium'
-        : 'Gratis';
+    : isPremium
+      ? 'Premium'
+      : 'Gratis';
 
   const quotaLimit = quota?.limit ?? 10;
   const quotaUsed = quota?.used ?? 0;
@@ -324,11 +325,11 @@ export function DashboardView({
       meta: dueMistakesCount > 0 ? `${dueMistakesCount} soal perlu ditinjau` : 'Semua tertangani',
     },
     {
-      id: 'ai-tutor',
-      title: 'AI Tutor',
-      desc: 'Penjelasan tambahan langkah demi langkah saat kesulitan.',
-      icon: Bot,
-      meta: isProAi || isOwner ? 'Tersedia aktif' : 'Paket Pro AI',
+      id: 'cpns-info',
+      title: 'Info & Link Resmi CPNS',
+      desc: 'Cek jadwal pembukaan, formasi, SSCASN, dan aturan resmi pemerintah.',
+      icon: Landmark,
+      meta: `${OFFICIAL_PORTAL_SOURCES.length} portal .go.id terverifikasi`,
     },
   ];
 
@@ -339,16 +340,16 @@ export function DashboardView({
       {/* A. Header */}
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-heading text-[24px] sm:text-[28px] font-bold tracking-[-0.025em] text-[#191B30] dark:text-[#F5F5FA]">
+          <h1 className="font-heading text-[24px] sm:text-[28px] font-bold tracking-[-0.025em] text-[#0F172A] dark:text-[#F8FAFC]">
             {getTimeGreeting()}, {profile.displayName}
           </h1>
-          <p className="text-[14px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+          <p className="text-[14px] text-[#475569] dark:text-[#CBD5E1] mt-1">
             Target {onboarding.targetExam} · {onboarding.dailyDurationMinutes} mnt/hari
             {profile.streakDays > 0 && (
               <>
                 {' '}
                 ·{' '}
-                <span className="tabular-nums font-medium text-[#191B30] dark:text-[#F5F5FA]">
+                <span className="tabular-nums font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                   {profile.streakDays} hari beruntun
                 </span>
               </>
@@ -360,13 +361,13 @@ export function DashboardView({
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold whitespace-nowrap ${
               isOwner
-                ? 'bg-[#5145B8] text-white'
-                : isPremium || isProAi
-                  ? 'bg-[#5145B8]/12 text-[#5145B8] dark:bg-[#D4AF6A]/20 dark:text-[#F2D59B]'
-                  : 'border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] text-[#606176] dark:text-[#B5B5CA]'
+                ? 'bg-[#0F172A] text-white dark:bg-[#0F766E]'
+                : isPremium
+                  ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] dark:bg-[#0F766E]/25 dark:border-[#14B8A6]/40 dark:text-[#2DD4BF]'
+                  : 'border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] text-[#475569] dark:text-[#CBD5E1]'
             }`}
           >
-            {(isOwner || isPremium || isProAi) && <Crown className="h-3.5 w-3.5 text-[#D4AF6A]" />}
+            {(isOwner || isPremium) && <Crown className="h-3.5 w-3.5 text-[#D97706] dark:text-[#FBBF24]" />}
             <span>Paket {planBadgeLabel}</span>
           </span>
         </div>
@@ -374,37 +375,37 @@ export function DashboardView({
 
       {/* B. Ringkasan Paket & Kuota */}
       {isFree ? (
-        <section className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-6 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
+        <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-8 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+                  <span className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                     Paket Gratis
                   </span>
-                  <span className="text-[12px] text-[#606176] dark:text-[#B5B5CA]">
+                  <span className="text-[12px] text-[#475569] dark:text-[#CBD5E1]">
                     · Reset {resetText}
                   </span>
                 </div>
-                <span className="text-[13px] font-semibold text-[#5145B8] dark:text-[#A99CFF] tabular-nums">
+                <span className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
                   Sisa latihan hari ini: {quotaRemaining} dari {quotaLimit} soal
                 </span>
               </div>
 
-              <div className="h-2.5 w-full rounded-full bg-[#EEEBFF] dark:bg-[#212134] overflow-hidden">
+              <div className="h-2.5 w-full rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${
                     quotaRemaining <= 0
                       ? 'bg-[#DC2626]'
                       : quotaRemaining <= 3
                         ? 'bg-[#D97706]'
-                        : 'bg-[#5145B8] dark:bg-[#8073E5]'
+                        : 'bg-[#0F766E] dark:bg-[#14B8A6]'
                   }`}
                   style={{ width: `${quotaPercent}%` }}
                 />
               </div>
 
-              <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA]">
+              <p className="text-[12px] text-[#475569] dark:text-[#94A3B8]">
                 Kuota dipakai {quotaUsed} dari {quotaLimit} soal unik hari ini. Membuka ulang soal yang sudah dikerjakan atau melihat pembahasan tidak mengurangi kuota lagi.
               </p>
             </div>
@@ -413,28 +414,27 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onNavigate('pricing')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#5145B8] hover:bg-[#4338A0] px-5 py-3 text-[14px] font-semibold text-white transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-5 py-3 text-[14px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap"
               >
-                <Crown className="h-4 w-4 text-[#D4AF6A]" />
+                <Crown className="h-4 w-4 text-[#FBBF24] dark:text-[#042F2E]" />
                 <span>Upgrade ke Premium</span>
               </button>
             </div>
           </div>
         </section>
       ) : (
-        <section className="rounded-[16px] border border-[#5145B8]/25 dark:border-[#D4AF6A]/35 bg-[#FFFFFF] dark:bg-[#191927] p-6 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
+        <section className="rounded-[16px] border border-[#0F766E]/30 dark:border-[#14B8A6]/35 bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#5145B8] text-[#D4AF6A] shrink-0">
-                {isProAi ? <Sparkles className="h-5 w-5" /> : <Crown className="h-5 w-5" />}
+              <div className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#0F172A] dark:bg-[#0F766E] text-[#FBBF24] shrink-0">
+                <Crown className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="font-heading text-[16px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+                <h2 className="font-heading text-[16px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   Status Paket: {planBadgeLabel} Aktif
                 </h2>
-                <p className="text-[13px] text-[#606176] dark:text-[#B5B5CA] mt-0.5">
-                  {expiryLabel} · Latihan soal harian tanpa batas &amp; akses penuh Simulasi CAT 110 soal
-                  {(isProAi || isOwner) ? ' · AI Tutor aktif' : ''}.
+                <p className="text-[13px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
+                  {expiryLabel} · Latihan soal harian tanpa batas, Simulasi CAT 110 soal &amp; analitik mendalam aktif.
                 </p>
               </div>
             </div>
@@ -443,7 +443,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onNavigate('pricing')}
-                className="self-start md:self-center text-[13px] font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline whitespace-nowrap"
+                className="self-start md:self-center text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
               >
                 Kelola Paket →
               </button>
@@ -454,52 +454,52 @@ export function DashboardView({
 
       {/* C. Statistik Belajar (4 equal cards in 12-col grid) */}
       <section aria-label="Statistik belajar" className="grid grid-cols-12 gap-4 lg:gap-6">
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-5 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
-          <p className="text-[13px] font-medium text-[#606176] dark:text-[#B5B5CA]">
+        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
             Total soal dikerjakan
           </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#191B30] dark:text-[#F5F5FA] mt-2">
+          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {totalAnswered}
           </p>
-          <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
             {totalPracticeAnswered} latihan · {totalExamAnswered} CAT
           </p>
         </div>
 
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-5 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
-          <p className="text-[13px] font-medium text-[#606176] dark:text-[#B5B5CA]">
+        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
             Akurasi jawaban
           </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#191B30] dark:text-[#F5F5FA] mt-2">
+          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {accuracyPercent !== null ? `${accuracyPercent}%` : '—'}
           </p>
-          <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
             {accuracyPercent !== null
               ? `${correctPractice} dari ${totalPracticeAnswered} tepat`
               : 'Belum ada latihan dinilai'}
           </p>
         </div>
 
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-5 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
-          <p className="text-[13px] font-medium text-[#606176] dark:text-[#B5B5CA]">
+        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
             Rata-rata skor
           </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#191B30] dark:text-[#F5F5FA] mt-2">
+          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {averageTryoutScore !== null ? averageTryoutScore : '—'}
           </p>
-          <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
             {results.length > 0 ? `${results.length} simulasi selesai` : 'Belum ada simulasi selesai'}
           </p>
         </div>
 
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-5 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
-          <p className="text-[13px] font-medium text-[#606176] dark:text-[#B5B5CA]">
+        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
             Progres belajar
           </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#191B30] dark:text-[#F5F5FA] mt-2">
+          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
             {insights.readinessScorePercent}%
           </p>
-          <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
             {insights.readinessLabel}
           </p>
         </div>
@@ -507,26 +507,26 @@ export function DashboardView({
 
       {/* D. Lanjutkan Belajar (Priority active session recovery card) */}
       {primaryActiveSession && (
-        <section className="rounded-[16px] border-2 border-[#5145B8] dark:border-[#8073E5] bg-[#EEEBFF]/50 dark:bg-[#5145B8]/15 p-6 shadow-[0_4px_16px_rgba(81,69,184,0.08)]">
+        <section className="rounded-[16px] border-2 border-[#0F766E] dark:border-[#14B8A6] bg-[#F0FDFA] dark:bg-[#0F766E]/15 p-6 shadow-[0_4px_16px_rgba(15,118,110,0.08)]">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
             <div className="lg:col-span-8 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-[#5145B8] dark:text-[#A99CFF]">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
                 <Clock className="h-4 w-4" />
                 <span>Masih ada latihan yang belum selesai.</span>
               </div>
 
               <div>
-                <h2 className="font-heading text-[20px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+                <h2 className="font-heading text-[20px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                   {primaryActiveSession.packageTitle}
                 </h2>
-                <p className="text-[13px] text-[#606176] dark:text-[#B5B5CA] mt-1 tabular-nums">
+                <p className="text-[13px] text-[#475569] dark:text-[#94A3B8] mt-1 tabular-nums">
                   {primaryActiveSession.category} · Terjawab {primaryActiveSession.answeredCount} dari{' '}
                   {primaryActiveSession.totalQuestions} soal
                   {primaryActiveSession.isTimed && remainingSecForPrimary !== null && (
                     <>
                       {' '}
                       · Sisa waktu{' '}
-                      <strong className="text-[#191B30] dark:text-[#F5F5FA]">
+                      <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
                         {formatClockSeconds(remainingSecForPrimary)}
                       </strong>
                     </>
@@ -535,13 +535,13 @@ export function DashboardView({
               </div>
 
               <div className="space-y-1">
-                <div className="h-2 w-full rounded-full bg-[#FFFFFF] dark:bg-[#191927] overflow-hidden">
+                <div className="h-2 w-full rounded-full bg-[#FFFFFF] dark:bg-[#111827] overflow-hidden">
                   <div
-                    className="h-full rounded-full bg-[#5145B8] dark:bg-[#A99CFF] transition-all duration-300"
+                    className="h-full rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] transition-all duration-300"
                     style={{ width: `${Math.min(100, Math.max(0, primaryActiveSession.progressPercent))}%` }}
                   />
                 </div>
-                <p className="text-[11px] text-[#606176] dark:text-[#B5B5CA] tabular-nums">
+                <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] tabular-nums">
                   Progres sesi: {primaryActiveSession.progressPercent}%
                   {activeSessions.length > 1
                     ? ` · +${activeSessions.length - 1} sesi lain sedang tersimpan`
@@ -564,7 +564,7 @@ export function DashboardView({
                     onNavigate('cat');
                   }
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#5145B8] hover:bg-[#4338A0] px-5 py-3 text-[14px] font-semibold text-white transition-colors whitespace-nowrap"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-5 py-3 text-[14px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap"
               >
                 <Play className="h-4 w-4" />
                 <span>Lanjutkan Pengerjaan</span>
@@ -577,14 +577,14 @@ export function DashboardView({
       {/* E. Menu Belajar (6 equal-height cards) */}
       <section className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-heading text-[18px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+          <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
             Menu Belajar
           </h2>
           {totalAnswered === 0 && !primaryActiveSession && (
             <button
               type="button"
               onClick={onOpenOnboarding}
-              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
             >
               <Compass className="h-3.5 w-3.5" />
               <span>Mulai Tes Diagnostik</span>
@@ -600,25 +600,25 @@ export function DashboardView({
                 key={item.id}
                 type="button"
                 onClick={() => onNavigate(item.id)}
-                className="col-span-12 sm:col-span-6 lg:col-span-4 h-full flex flex-col justify-between text-left rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] hover:border-[#5145B8] dark:hover:border-[#A99CFF] p-6 transition-colors group shadow-[0_1px_2px_rgba(25,27,48,0.03)]"
+                className="col-span-12 sm:col-span-6 lg:col-span-4 h-full flex flex-col justify-between text-left rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-6 transition-colors group shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
               >
                 <div>
-                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#EEEBFF] dark:bg-[#212134] text-[#5145B8] dark:text-[#A99CFF] mb-4">
+                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#F0FDFA] dark:bg-[#0F766E]/20 text-[#0F766E] dark:text-[#2DD4BF] mb-4">
                     <Icon className="h-5 w-5" />
                   </div>
-                  <h3 className="font-heading text-[16px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+                  <h3 className="font-heading text-[16px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
                     {item.title}
                   </h3>
-                  <p className="text-[13px] leading-[1.6] text-[#606176] dark:text-[#B5B5CA] mt-1.5">
+                  <p className="text-[13px] leading-[1.6] text-[#475569] dark:text-[#94A3B8] mt-1.5">
                     {item.desc}
                   </p>
                 </div>
 
-                <div className="mt-5 pt-3.5 border-t border-[#E5E5EE] dark:border-[#303044] flex items-center justify-between gap-2 text-[12px]">
-                  <span className="font-medium text-[#606176] dark:text-[#B5B5CA]">
+                <div className="mt-5 pt-3.5 border-t border-[#E2E8F0] dark:border-[#273244] flex items-center justify-between gap-2 text-[12px]">
+                  <span className="font-medium text-[#475569] dark:text-[#94A3B8]">
                     {item.meta}
                   </span>
-                  <ArrowRight className="h-4 w-4 text-[#5145B8] dark:text-[#A99CFF] group-hover:translate-x-0.5 transition-transform shrink-0" />
+                  <ArrowRight className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF] group-hover:translate-x-0.5 transition-transform shrink-0" />
                 </div>
               </button>
             );
@@ -627,20 +627,20 @@ export function DashboardView({
       </section>
 
       {/* F. Analisis Kemampuan (TWK, TIU, TKP) */}
-      <section className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-6 shadow-[0_1px_2px_rgba(25,27,48,0.03)] space-y-6">
+      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-heading text-[18px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+            <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Analisis Kemampuan
             </h2>
-            <p className="text-[13px] text-[#606176] dark:text-[#B5B5CA] mt-0.5">
+            <p className="text-[13px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
               Performa TWK, TIU, dan TKP berdasarkan hasil latihan serta simulasi yang tersimpan.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('analytics')}
-            className="text-[13px] font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline whitespace-nowrap"
+            className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
           >
             Lihat Analisis Lengkap →
           </button>
@@ -648,34 +648,53 @@ export function DashboardView({
 
         <div className="grid grid-cols-12 gap-6 items-center">
           <div className="col-span-12 lg:col-span-5 space-y-4">
-            {skdChartData.map((item) => (
-              <div key={item.category} className="space-y-1.5">
-                <div className="flex items-center justify-between text-[13px]">
-                  <span className="font-semibold text-[#191B30] dark:text-[#F5F5FA]">
-                    {item.category}
-                  </span>
-                  <span className="tabular-nums text-[#606176] dark:text-[#B5B5CA]">
-                    {item.hasResult
-                      ? `Rata-rata ${item.avgScore} · PG ${item.passing}`
-                      : item.practiceCount > 0
-                        ? `Akurasi ${item.practiceAcc}% (${item.practiceCount} soal)`
-                        : 'Belum diuji'}
-                  </span>
+            {skdChartData.map((item) => {
+              const catBadge =
+                item.category === 'TWK'
+                  ? 'bg-slate-100 text-slate-800 dark:bg-slate-800 dark:text-slate-200'
+                  : item.category === 'TIU'
+                    ? 'bg-[#F0FDFA] text-[#0F766E] dark:bg-[#0F766E]/25 dark:text-[#2DD4BF]'
+                    : 'bg-[#FEF3C7]/80 text-[#92400E] dark:bg-[#B45309]/25 dark:text-[#FBBF24]';
+              const metPassing = item.hasResult && item.avgScore >= item.passing;
+              return (
+                <div key={item.category} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[13px] gap-2">
+                    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${catBadge}`}>
+                      {item.category}
+                    </span>
+                    <span className="tabular-nums text-[#334155] dark:text-[#CBD5E1] font-medium">
+                      {item.hasResult ? (
+                        <>
+                          Rata-rata <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{item.avgScore}</strong> · PG {item.passing}{' '}
+                          <span className={metPassing ? 'text-[#059669] dark:text-[#34D399] font-semibold' : 'text-[#B45309] dark:text-[#FBBF24] font-semibold'}>
+                            ({metPassing ? 'Aman' : `Kurang ${item.passing - item.avgScore}`})
+                          </span>
+                        </>
+                      ) : item.practiceCount > 0 ? (
+                        `Akurasi ${item.practiceAcc}% (${item.practiceCount} soal)`
+                      ) : (
+                        `PG Resmi: ${item.passing} · Belum diuji`
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-2.5 rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-300 ${
+                        item.category === 'TWK'
+                          ? 'bg-[#0F172A] dark:bg-[#94A3B8]'
+                          : item.category === 'TIU'
+                            ? 'bg-[#0F766E] dark:bg-[#2DD4BF]'
+                            : 'bg-[#D97706] dark:bg-[#FBBF24]'
+                      }`}
+                      style={{ width: `${Math.min(100, Math.max(0, item.percentScore))}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="h-2 rounded-full bg-[#EEEBFF] dark:bg-[#212134] overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all duration-300 ${
-                      item.category === 'TWK'
-                        ? 'bg-[#191B30] dark:bg-[#A99CFF]'
-                        : item.category === 'TIU'
-                          ? 'bg-[#5145B8] dark:bg-[#8073E5]'
-                          : 'bg-[#8073E5] dark:bg-[#6D5FDB]'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(0, item.percentScore))}%` }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
+            <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] pt-1">
+              Acuan Ambang Batas Umum ({DEFAULT_2024_SKD_CONFIG.label}): TWK 65 · TIU 80 · TKP 166.
+            </p>
           </div>
 
           <div className="col-span-12 lg:col-span-7 h-56 w-full">
@@ -685,25 +704,29 @@ export function DashboardView({
                   data={skdChartData}
                   margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#E5E5EE" vertical={false} />
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    stroke={darkMode ? '#273244' : '#E2E8F0'}
+                    vertical={false}
+                  />
                   <XAxis
                     dataKey="category"
-                    tick={{ fontSize: 12, fill: '#606176' }}
+                    tick={{ fontSize: 12, fill: darkMode ? '#CBD5E1' : '#334155', fontWeight: 600 }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <YAxis
-                    tick={{ fontSize: 12, fill: '#606176' }}
+                    tick={{ fontSize: 12, fill: darkMode ? '#CBD5E1' : '#475569' }}
                     axisLine={false}
                     tickLine={false}
                   />
                   <Tooltip
-                    cursor={{ fill: 'rgba(81, 69, 184, 0.06)' }}
+                    cursor={{ fill: darkMode ? 'rgba(45, 212, 191, 0.08)' : 'rgba(15, 118, 110, 0.06)' }}
                     contentStyle={{
-                      backgroundColor: '#191B30',
-                      border: '1px solid #303044',
+                      backgroundColor: '#0F172A',
+                      border: '1px solid #273244',
                       borderRadius: '10px',
-                      color: '#F5F5FA',
+                      color: '#F8FAFC',
                       fontSize: '12px',
                     }}
                   />
@@ -712,13 +735,13 @@ export function DashboardView({
                       <Bar
                         dataKey="avgScore"
                         name="Rata-rata Skor"
-                        fill="#5145B8"
+                        fill={darkMode ? '#14B8A6' : '#0F766E'}
                         radius={[6, 6, 0, 0]}
                       />
                       <Bar
                         dataKey="passing"
                         name="Ambang Acuan"
-                        fill="#D5D4E8"
+                        fill={darkMode ? '#475569' : '#CBD5E1'}
                         radius={[6, 6, 0, 0]}
                       />
                     </>
@@ -726,18 +749,18 @@ export function DashboardView({
                     <Bar
                       dataKey="practiceAcc"
                       name="Akurasi Latihan (%)"
-                      fill="#5145B8"
+                      fill={darkMode ? '#14B8A6' : '#0F766E'}
                       radius={[6, 6, 0, 0]}
                     />
                   )}
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-full rounded-[12px] border border-dashed border-[#E5E5EE] dark:border-[#303044] bg-[#F8F8FB] dark:bg-[#10101A]/40 flex flex-col items-center justify-center p-6 text-center">
-                <p className="font-heading text-[14px] font-semibold text-[#191B30] dark:text-[#F5F5FA]">
+              <div className="h-full rounded-[12px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 flex flex-col items-center justify-center p-6 text-center">
+                <p className="font-heading text-[14px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
                   Belum ada data grafik kemampuan
                 </p>
-                <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1 max-w-xs">
+                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 max-w-xs">
                   Kerjakan beberapa soal latihan atau satu simulasi CAT untuk melihat perbandingan TWK, TIU, dan TKP.
                 </p>
               </div>
@@ -746,17 +769,63 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* F2. Portal Resmi Pemerintah (.go.id) — Cek Jadwal, Pendaftaran & Formasi */}
+      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-heading text-[17px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              Cek Portal Resmi Pemerintah (Jadwal &amp; Formasi CPNS)
+            </h2>
+            <p className="text-[13px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
+              Tautan akurat berakhiran <strong>.go.id</strong> untuk mengecek pembukaan seleksi, formasi instansi, ujian CAT, dan sertifikat.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('cpns-info')}
+            className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+          >
+            Semua Portal ({OFFICIAL_PORTAL_SOURCES.length}) →
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {OFFICIAL_PORTAL_SOURCES.slice(0, 6).map((src) => (
+            <a
+              key={src.id}
+              href={src.url}
+              target="_blank"
+              rel="noreferrer"
+              className="group rounded-[12px] border border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/60 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-3.5 transition-colors flex flex-col justify-between gap-2"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
+                  {src.name}
+                </p>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#475569] group-hover:text-[#0F766E] dark:text-[#94A3B8] dark:group-hover:text-[#2DD4BF]" />
+              </div>
+              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] line-clamp-2 leading-relaxed">
+                {src.checkFor}
+              </p>
+              <p className="text-[11px] font-mono text-[#0F766E] dark:text-[#2DD4BF] truncate">
+                {src.url.replace(/^https:\/\//, '')}
+              </p>
+            </a>
+          ))}
+        </div>
+      </section>
+
       {/* G. Riwayat Aktivitas */}
-      <section className="rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-6 shadow-[0_1px_2px_rgba(25,27,48,0.03)]">
+      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="font-heading text-[18px] font-bold text-[#191B30] dark:text-[#F5F5FA]">
+          <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
             Riwayat Aktivitas
           </h2>
           {recentActivities.length > 0 && (
             <button
               type="button"
               onClick={() => onNavigate('history')}
-              className="text-[13px] font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline whitespace-nowrap"
+              className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
             >
               Semua Riwayat →
             </button>
@@ -764,11 +833,11 @@ export function DashboardView({
         </div>
 
         {recentActivities.length === 0 ? (
-          <div className="rounded-[12px] border border-dashed border-[#E5E5EE] dark:border-[#303044] bg-[#F8F8FB] dark:bg-[#10101A]/40 p-6 text-center">
-            <p className="text-[14px] font-medium text-[#191B30] dark:text-[#F5F5FA]">
+          <div className="rounded-[12px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 p-6 text-center">
+            <p className="text-[14px] font-medium text-[#0F172A] dark:text-[#F8FAFC]">
               Belum ada riwayat aktivitas selesai
             </p>
-            <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA] mt-1">
+            <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
               Mulai latihan soal atau simulasi CAT untuk merekam perkembangan belajarmu.
             </p>
           </div>
@@ -776,7 +845,7 @@ export function DashboardView({
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[13px]">
               <thead>
-                <tr className="border-b border-[#E5E5EE] dark:border-[#303044] text-[#606176] dark:text-[#B5B5CA]">
+                <tr className="border-b border-[#E2E8F0] dark:border-[#273244] text-[#475569] dark:text-[#94A3B8]">
                   <th className="pb-3 pr-4 font-medium">Aktivitas</th>
                   <th className="pb-3 px-4 font-medium whitespace-nowrap">Tanggal</th>
                   <th className="pb-3 px-4 font-medium whitespace-nowrap">Skor</th>
@@ -784,32 +853,32 @@ export function DashboardView({
                   <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5EE] dark:divide-[#303044]">
+              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#273244]">
                 {recentActivities.map((act) => (
                   <tr
                     key={act.id}
-                    className="hover:bg-[#F8F8FB] dark:hover:bg-[#212134]/60 cursor-pointer transition-colors"
+                    className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/60 cursor-pointer transition-colors"
                     onClick={() => onNavigate(act.targetView)}
                   >
                     <td className="py-3.5 pr-4 min-w-[180px]">
-                      <p className="font-semibold text-[#191B30] dark:text-[#F5F5FA] truncate">
+                      <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                         {act.title}
                       </p>
-                      <p className="text-[12px] text-[#606176] dark:text-[#B5B5CA]">{act.type}</p>
+                      <p className="text-[12px] text-[#475569] dark:text-[#94A3B8]">{act.type}</p>
                     </td>
-                    <td className="py-3.5 px-4 text-[#606176] dark:text-[#B5B5CA] tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-[#475569] dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
                       {formatShortDate(act.date)}
                     </td>
-                    <td className="py-3.5 px-4 font-semibold text-[#191B30] dark:text-[#F5F5FA] tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-4 font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums whitespace-nowrap">
                       {act.scoreLabel}
                     </td>
-                    <td className="py-3.5 px-4 text-[#606176] dark:text-[#B5B5CA] tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-4 text-[#475569] dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
                       {act.durationLabel}
                     </td>
                     <td
                       className={`py-3.5 pl-4 text-right font-semibold whitespace-nowrap ${
                         act.positive
-                          ? 'text-[#15805D] dark:text-[#34D399]'
+                          ? 'text-[#059669] dark:text-[#34D399]'
                           : 'text-[#B45309] dark:text-[#FBBF24]'
                       }`}
                     >

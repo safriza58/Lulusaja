@@ -228,6 +228,7 @@ export function evaluateExamSession(params: {
       isCorrect,
       isUnanswered,
       isLowTkp,
+      uncertain: Boolean(answer?.uncertain),
       timeSpentSeconds: answer?.timeSpentSeconds ?? 0,
       detailedExplanation: question.detailedExplanation,
       underlyingConcept: question.underlyingConcept,

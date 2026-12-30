@@ -113,7 +113,7 @@ export function VisualCellSvg({ item, sizePx = 76, label }: VisualCellSvgProps) 
           patternUnits="userSpaceOnUse"
         >
           <rect width="8" height="8" fill="#FFFFFF" />
-          <line x1="0" y1="0" x2="0" y2="8" stroke="#5145B8" strokeWidth="3.5" />
+          <line x1="0" y1="0" x2="0" y2="8" stroke="#0F766E" strokeWidth="3.5" />
         </pattern>
         <linearGradient id={halfId} x1="0%" y1="0%" x2="100%" y2="0%">
           <stop offset="50%" stopColor="#191B30" />
@@ -130,7 +130,7 @@ export function VisualCellSvg({ item, sizePx = 76, label }: VisualCellSvgProps) 
       </g>
 
       {dotCoords && (
-        <circle cx={dotCoords[0]} cy={dotCoords[1]} r="5.5" fill="#5145B8" stroke="#FFFFFF" strokeWidth="1.5" />
+        <circle cx={dotCoords[0]} cy={dotCoords[1]} r="5.5" fill="#0F766E" stroke="#FFFFFF" strokeWidth="1.5" />
       )}
     </svg>
   );
@@ -172,7 +172,7 @@ export function IntelligenceVisualPrompt({ spec }: IntelligenceVisualPromptProps
           {spec.promptCells.slice(0, 8).map((c, idx) => (
             <VisualCellSvg key={idx} item={c} sizePx={72} label={`Sel matriks ${idx + 1}`} />
           ))}
-          <div className="h-[72px] w-[72px] rounded-lg border-2 border-dashed border-[#5145B8] bg-[#EEEBFF] flex items-center justify-center text-xl font-bold text-[#5145B8]">
+          <div className="h-[72px] w-[72px] rounded-lg border-2 border-dashed border-[#0F766E] bg-[#F0FDFA] flex items-center justify-center text-xl font-bold text-[#0F766E]">
             ?
           </div>
         </div>
@@ -194,7 +194,7 @@ export function IntelligenceVisualPrompt({ spec }: IntelligenceVisualPromptProps
           <span className="mx-1 text-base font-bold text-[#191B30] dark:text-white">::</span>
           {c && <VisualCellSvg item={c} sizePx={74} label="Bentuk C" />}
           <span className="text-sm font-bold text-[#606176]">→</span>
-          <div className="h-[74px] w-[74px] rounded-lg border-2 border-dashed border-[#5145B8] bg-[#EEEBFF] flex items-center justify-center text-xl font-bold text-[#5145B8]">
+          <div className="h-[74px] w-[74px] rounded-lg border-2 border-dashed border-[#0F766E] bg-[#F0FDFA] flex items-center justify-center text-xl font-bold text-[#0F766E]">
             ?
           </div>
         </div>
@@ -215,7 +215,7 @@ export function IntelligenceVisualPrompt({ spec }: IntelligenceVisualPromptProps
             <span className="text-sm font-bold text-[#606176]">→</span>
           </div>
         ))}
-        <div className="h-[74px] w-[74px] rounded-lg border-2 border-dashed border-[#5145B8] bg-[#EEEBFF] flex items-center justify-center text-xl font-bold text-[#5145B8]">
+        <div className="h-[74px] w-[74px] rounded-lg border-2 border-dashed border-[#0F766E] bg-[#F0FDFA] flex items-center justify-center text-xl font-bold text-[#0F766E]">
           ?
         </div>
       </div>

@@ -154,8 +154,7 @@ export function OwnerControlsPanel({
   const previewOptions: { id: PreviewPlanMode; label: string; desc: string }[] = [
     { id: 'NONE', label: 'Akses Penuh Owner', desc: 'Semua fitur aktif permanen tanpa paywall.' },
     { id: 'FREE', label: 'Pratinjau Gratis', desc: 'Uji tampilan dan batasan pengguna Free.' },
-    { id: 'PREMIUM', label: 'Pratinjau Premium', desc: 'Uji pengalaman paket Premium.' },
-    { id: 'PRO_AI', label: 'Pratinjau Pro AI', desc: 'Uji pengalaman paket Pro AI.' },
+    { id: 'PREMIUM', label: 'Pratinjau Premium', desc: 'Uji pengalaman paket Premium lengkap.' },
   ];
 
   return (
@@ -166,7 +165,7 @@ export function OwnerControlsPanel({
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
-            <Eye className="h-5 w-5 text-blue-700 dark:text-blue-400 shrink-0 mt-0.5" />
+            <Eye className="h-5 w-5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
             <div>
               <h3 className="text-sm font-bold text-navy-900 dark:text-white">
                 Pratinjau Paket Pengguna
@@ -179,12 +178,12 @@ export function OwnerControlsPanel({
           <button
             type="button"
             onClick={onOpenStudentMode}
-            className="rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap"
+            className="rounded-lg bg-[#0F766E] hover:bg-[#115E59] px-3.5 py-2 text-xs font-semibold text-white whitespace-nowrap transition-colors"
           >
             Buka Mode Peserta
           </button>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {previewOptions.map((opt) => {
             const active = previewMode === opt.id;
             return (
@@ -194,8 +193,8 @@ export function OwnerControlsPanel({
                 onClick={() => onChangePreviewMode(opt.id)}
                 className={`text-left rounded-xl border p-3.5 transition-colors ${
                   active
-                    ? 'border-blue-700 bg-blue-50 dark:bg-blue-950/40 dark:border-blue-500'
-                    : 'border-slate-200 dark:border-slate-700 hover:border-blue-300'
+                    ? 'border-[#0F766E] bg-[#F0FDFA] dark:bg-[#0F766E]/20 dark:border-[#2DD4BF]'
+                    : 'border-slate-200 dark:border-slate-700 hover:border-[#0F766E]/40'
                 }`}
               >
                 <p className="text-xs font-bold text-navy-900 dark:text-white">{opt.label}</p>
@@ -209,9 +208,9 @@ export function OwnerControlsPanel({
       {/* AI Cost Protection & Usage */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
         <div className="flex items-start gap-2.5">
-          <Sparkles className="h-5 w-5 text-indigo-700 dark:text-indigo-400 shrink-0 mt-0.5" />
+          <Sparkles className="h-5 w-5 text-[#0F766E] dark:text-[#2DD4BF] shrink-0 mt-0.5" />
           <div>
-            <h3 className="text-sm font-bold text-navy-900 dark:text-white">
+            <h3 className="text-sm font-bold text-[#0F172A] dark:text-[#F8FAFC]">
               Kontrol Biaya AI & Pengamanan Infrastruktur
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -340,10 +339,10 @@ export function OwnerControlsPanel({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-2 rounded-lg bg-navy-900 hover:bg-blue-900 disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white transition-colors"
             >
               <Save className="h-3.5 w-3.5" />
-              {saving ? 'Menyimpan...' : 'Simpan Kontrol AI'}
+              {saving ? 'Menyimpan...' : 'Simpan Pengaturan'}
             </button>
             {feedback && (
               <span className="text-xs text-slate-600 dark:text-slate-300">{feedback}</span>

@@ -35,11 +35,17 @@ const MAX_RESPONSE_BYTES = 512 * 1024;
 const FETCH_TIMEOUT_MS = 5000;
 
 export const ALLOWED_OFFICIAL_SOURCES: MonitoredSourceConfig[] = [
-  { id: 'bkn', name: 'BKN (Badan Kepegawaian Negara)', url: 'https://www.bkn.go.id/', allowedHost: 'www.bkn.go.id' },
-  { id: 'jdih-menpan', name: 'JDIH Kementerian PANRB', url: 'https://jdih.menpan.go.id/', allowedHost: 'jdih.menpan.go.id' },
-  { id: 'menpan', name: 'Portal Kementerian PANRB', url: 'https://www.menpan.go.id/', allowedHost: 'www.menpan.go.id' },
-  { id: 'sscasn', name: 'SSCASN BKN', url: 'https://sscasn.bkn.go.id/', allowedHost: 'sscasn.bkn.go.id' },
-  { id: 'cat-bkn', name: 'CAT BKN', url: 'https://cat.bkn.go.id/', allowedHost: 'cat.bkn.go.id' },
+  { id: 'bkn', name: 'Portal Utama BKN RI', url: 'https://www.bkn.go.id/', allowedHost: 'www.bkn.go.id' },
+  { id: 'bkn-pengumuman', name: 'Pengumuman Jadwal CPNS (BKN)', url: 'https://www.bkn.go.id/category/publikasi/pengumuman/', allowedHost: 'www.bkn.go.id' },
+  { id: 'jdih-menpan', name: 'JDIH Kementerian PAN-RB', url: 'https://jdih.menpan.go.id/', allowedHost: 'jdih.menpan.go.id' },
+  { id: 'jdih-bkn', name: 'JDIH BKN RI', url: 'https://jdih.bkn.go.id/', allowedHost: 'jdih.bkn.go.id' },
+  { id: 'menpan', name: 'Portal Kementerian PAN-RB', url: 'https://www.menpan.go.id/', allowedHost: 'www.menpan.go.id' },
+  { id: 'sscasn', name: 'Portal Pendaftaran SSCASN BKN', url: 'https://sscasn.bkn.go.id/', allowedHost: 'sscasn.bkn.go.id' },
+  { id: 'cat-bkn', name: 'Portal & Simulasi CAT BKN', url: 'https://cat.bkn.go.id/', allowedHost: 'cat.bkn.go.id' },
+  { id: 'sertificat-bkn', name: 'Sertifikat Nilai SKD CAT BKN', url: 'https://sertificat.bkn.go.id/', allowedHost: 'sertificat.bkn.go.id' },
+  { id: 'helpdesk-sscasn', name: 'Helpdesk SSCASN BKN', url: 'https://helpdesk-sscasn.bkn.go.id/', allowedHost: 'helpdesk-sscasn.bkn.go.id' },
+  { id: 'support-siasn', name: 'Helpdesk SIASN BKN', url: 'https://support-siasn.bkn.go.id/', allowedHost: 'support-siasn.bkn.go.id' },
+  { id: 'lapor', name: 'SP4N-LAPOR! Nasional', url: 'https://www.lapor.go.id/', allowedHost: 'www.lapor.go.id' },
 ];
 
 export function isAllowedOfficialUrl(rawUrl: string): boolean {

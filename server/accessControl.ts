@@ -59,10 +59,7 @@ export function authorizeFeature(
       allowed: false,
       statusCode: 403,
       entitlement,
-      reason:
-        feature === 'ai_tutor'
-          ? 'Fitur AI Tutor memerlukan paket Pro AI aktif atau akses Owner Lifetime.'
-          : 'Fitur ini memerlukan paket Premium aktif atau akses Owner Lifetime.',
+      reason: 'Fitur ini memerlukan paket Premium aktif atau akses Owner Lifetime.',
     };
   }
   return { allowed: true, statusCode: 200, entitlement, reason: 'AUTHORIZED' };

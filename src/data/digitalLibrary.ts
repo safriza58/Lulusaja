@@ -177,20 +177,26 @@ Rencana Perbaikan Minggu Depan:
   },
   {
     id: 'lib-link-resmi-bkn',
-    title: 'Tautan Resmi BKN, SSCASN, dan JDIH KemenPANRB',
+    title: 'Tautan Resmi Pemerintah Cek CPNS, Formasi, Jadwal & Sertifikat',
     category: 'Dokumen Resmi',
-    summary: 'Kumpulan tautan portal resmi pemerintah (.go.id) untuk verifikasi langsung pengumuman CPNS dan regulasi terbaru.',
+    summary: 'Kumpulan lengkap tautan portal resmi pemerintah (.go.id) terverifikasi untuk cek pembukaan CPNS, formasi, jadwal, CAT, sertifikat, dan helpdesk.',
     estimatedReadMinutes: 2,
-    officialUrl: 'https://www.bkn.go.id/',
+    officialUrl: 'https://sscasn.bkn.go.id/',
     isPremium: false,
     downloadable: false,
-    updatedAt: '2026-12-20',
-    content: `Selalu verifikasi informasi seleksi CPNS hanya melalui saluran resmi pemerintah berikut:
-- Portal BKN: https://www.bkn.go.id/
-- Pendaftaran SSCASN: https://sscasn.bkn.go.id/
-- Simulasi CAT BKN: https://cat.bkn.go.id/
-- Kementerian PANRB: https://www.menpan.go.id/
-- JDIH KemenPANRB (regulasi resmi): https://jdih.menpan.go.id/
+    updatedAt: '2026-12-30',
+    content: `Selalu verifikasi informasi seleksi CPNS hanya melalui saluran resmi pemerintah (.go.id) berikut:
+- Portal Pendaftaran & Akun SSCASN: https://sscasn.bkn.go.id/
+- Cek Formasi & Instansi Nasional: https://sscasn.bkn.go.id/daftar-formasi/
+- Buku Petunjuk Pendaftaran SSCASN: https://sscasn.bkn.go.id/buku-petunjuk/
+- Pengumuman Jadwal & Pembukaan CPNS (BKN): https://www.bkn.go.id/category/publikasi/pengumuman/
+- Portal Resmi BKN RI: https://www.bkn.go.id/
+- Kebijakan & Formasi Kementerian PAN-RB: https://www.menpan.go.id/
+- Portal & Simulasi Resmi CAT BKN: https://cat.bkn.go.id/
+- Unduh & Cek Sertifikat SKD CAT BKN: https://sertificat.bkn.go.id/
+- JDIH KemenPAN-RB (Regulasi & Passing Grade): https://jdih.menpan.go.id/
+- JDIH BKN RI & Arsip Regulasi: https://jdih.bkn.go.id/ | https://www.bkn.go.id/regulasi/
+- Helpdesk SSCASN & Pengaduan Resmi: https://helpdesk-sscasn.bkn.go.id/ | https://support-siasn.bkn.go.id/ | https://www.lapor.go.id/
 
 Catatan: LulusAja adalah platform edukasi independen dan bukan portal resmi pemerintah.`,
   },
