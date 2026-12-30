@@ -660,5 +660,68 @@ service cloud.firestore {
     match /scheduler_job_runs/{jobRunId} {
       allow read, write: if false;
     }
+
+    // LulusAja Intelligence Test collections (answer keys & active attempts STRICT server-only)
+    match /intelligence_tests/{testId} {
+      allow get, list: if isSignedIn();
+      allow write: if false;
+    }
+    match /intelligence_domains/{domainId} {
+      allow get, list: if isSignedIn();
+      allow write: if false;
+    }
+    match /intelligence_test_versions/{versionId} {
+      allow get, list: if isAdmin();
+      allow write: if false;
+    }
+    match /intelligence_results/{resultId} {
+      allow get: if isValidId(resultId) && (isAdmin() || (resource != null && isOwner(existing().get('userId', ''))));
+      allow list: if isSignedIn() && (isAdmin() || existing().get('userId', '') == request.auth.uid);
+      allow write: if false;
+    }
+    match /intelligence_questions/{questionId} {
+      allow read, write: if false;
+    }
+    match /intelligence_options/{optionId} {
+      allow read, write: if false;
+    }
+    match /intelligence_attempts/{attemptId} {
+      allow read, write: if false;
+      match /responses/{questionId} {
+        allow read, write: if false;
+      }
+    }
+    match /intelligence_responses/{responseId} {
+      allow read, write: if false;
+    }
+    match /intelligence_item_parameters/{questionId} {
+      allow read, write: if false;
+    }
+    match /intelligence_norms/{normId} {
+      allow read, write: if false;
+    }
+
+    // Daily WIB quota ledger, quota settings, persistent practice/diagnostic sessions & verified entitlements (STRICT server-only)
+    match /daily_question_quotas/{quotaDocId} {
+      allow read, write: if false;
+    }
+    match /quota_settings/{settingId} {
+      allow read, write: if false;
+    }
+    match /practice_sessions/{sessionId} {
+      allow read, write: if false;
+      match /answers/{questionId} {
+        allow read, write: if false;
+      }
+    }
+    match /user_entitlements/{userId} {
+      allow read, write: if false;
+    }
+    match /commerce_invoices/{invoiceId} {
+      allow read, write: if false;
+    }
+    match /commerce_audit_logs/{logId} {
+      allow read, write: if false;
+    }
   }
 }

@@ -290,7 +290,7 @@ export function checkSessionAccess(params: {
 }): boolean {
   const { sessionUserId, sessionAccessToken, authUser, providedSessionToken } = params;
   if (authUser?.isAdmin || authUser?.isSuperAdmin) return true;
-  if (sessionUserId !== 'guest') {
+  if (sessionUserId !== 'guest' && !sessionUserId.startsWith('guest:')) {
     return Boolean(authUser && authUser.uid === sessionUserId);
   }
   if (!providedSessionToken) return false;

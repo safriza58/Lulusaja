@@ -27,6 +27,8 @@ import {
   type PreviewPlanMode,
 } from './lib/entitlements';
 import { authorizedFetch } from './lib/apiClient';
+import type { ActiveSessionSummaryDTO, QuotaStatusDTO } from './lib/quota';
+import type { SubscriptionPlanConfig } from './lib/commerce';
 import {
   loadCrossDeviceLearningData,
   mergeAttemptsUnique,
@@ -70,15 +72,13 @@ import { AppShell } from './components/AppShell';
 import { DashboardView } from './components/DashboardView';
 import { PracticeView, type PracticePreset } from './components/PracticeView';
 import { OnboardingModal } from './components/OnboardingModal';
+import { QuotaExhaustedModal } from './components/QuotaExhaustedModal';
 import {
-  AnalyticsView,
   BookmarksView,
   HistoryView,
   LeaderboardView,
-  PricingView,
   QuestionBankView,
   SettingsView,
-  TryoutsView,
 } from './components/SecondaryViews';
 
 const CatSimulationView = lazy(() =>
@@ -102,8 +102,41 @@ const MistakeNotebookView = lazy(() =>
 const CpnsInfoCenterView = lazy(() =>
   import('./components/CpnsInfoCenterView').then((m) => ({ default: m.CpnsInfoCenterView }))
 );
+import {
+  INITIAL_DIGITAL_LIBRARY,
+  type DigitalLibraryItem,
+} from './data/digitalLibrary';
+import type { FlashcardProgressRecord } from './data/flashcards';
+import type {
+  SmartLearningConfig,
+  StudyActivityItem,
+} from './lib/smartLearning';
 const AdminDashboardView = lazy(() =>
   import('./components/AdminDashboardView').then((m) => ({ default: m.AdminDashboardView }))
+);
+const SmartLearningView = lazy(() =>
+  import('./components/SmartLearningView').then((m) => ({ default: m.SmartLearningView }))
+);
+const FlashcardsView = lazy(() =>
+  import('./components/FlashcardsView').then((m) => ({ default: m.FlashcardsView }))
+);
+const EduGamesView = lazy(() =>
+  import('./components/EduGamesView').then((m) => ({ default: m.EduGamesView }))
+);
+const DigitalLibraryView = lazy(() =>
+  import('./components/DigitalLibraryView').then((m) => ({ default: m.DigitalLibraryView }))
+);
+const AbilityAnalyticsView = lazy(() =>
+  import('./components/AbilityAnalyticsView').then((m) => ({ default: m.AbilityAnalyticsView }))
+);
+const SubscriptionCheckoutView = lazy(() =>
+  import('./components/SubscriptionCheckoutView').then((m) => ({ default: m.SubscriptionCheckoutView }))
+);
+const TryoutCertificatesView = lazy(() =>
+  import('./components/TryoutCertificatesView').then((m) => ({ default: m.TryoutCertificatesView }))
+);
+const IntelligenceTestView = lazy(() =>
+  import('./components/IntelligenceTestView').then((m) => ({ default: m.IntelligenceTestView }))
 );
 
 const STORAGE_KEYS = {
@@ -117,6 +150,12 @@ const STORAGE_KEYS = {
   onboarding: 'lulusaja_onboarding_v1',
   dailyChallenge: 'lulusaja_daily_challenge_v1',
   notifPrefs: 'lulusaja_notif_prefs_v1',
+  smartConfig: 'lulusaja_smart_config_v1',
+  smartActivities: 'lulusaja_smart_activities_v1',
+  smartSteps: 'lulusaja_smart_steps_v1',
+  flashcards: 'lulusaja_flashcards_v1',
+  gameBest: 'lulusaja_game_best_v1',
+  libraryItems: 'lulusaja_library_v1',
 };
 
 const DEFAULT_NOTIF_PREFS: NotificationPreferences = {
@@ -164,6 +203,7 @@ export default function App() {
     return params.get('autostart') === '1' ? 'dashboard' : 'landing';
   });
   const [previewMode, setPreviewMode] = useState<PreviewPlanMode>('NONE');
+  const [settingsTab, setSettingsTab] = useState<'profile' | 'preferences'>('profile');
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [toast, setToast] = useState<string>('');
 
@@ -266,6 +306,30 @@ export default function App() {
 
   const todayDateKey = computeTodayDateKey();
 
+  const [smartConfig, setSmartConfig] = useState<SmartLearningConfig>(() =>
+    readStorage(STORAGE_KEYS.smartConfig, {
+      level: 'Beginner',
+      durationChoice: 30,
+      dailyMinutes: 30,
+      startDate: todayDateKey,
+    })
+  );
+  const [smartActivities, setSmartActivities] = useState<StudyActivityItem[]>(() =>
+    readStorage(STORAGE_KEYS.smartActivities, [])
+  );
+  const [smartStepIds, setSmartStepIds] = useState<string[]>(() =>
+    readStorage(STORAGE_KEYS.smartSteps, [])
+  );
+  const [flashcardProgress, setFlashcardProgress] = useState<Record<string, FlashcardProgressRecord>>(() =>
+    readStorage(STORAGE_KEYS.flashcards, {})
+  );
+  const [gameBestScores, setGameBestScores] = useState<Record<string, number>>(() =>
+    readStorage(STORAGE_KEYS.gameBest, {})
+  );
+  const [libraryItems, setLibraryItems] = useState<DigitalLibraryItem[]>(() =>
+    readStorage(STORAGE_KEYS.libraryItems, INITIAL_DIGITAL_LIBRARY)
+  );
+
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
   const [reports, setReports] = useState<QuestionReportEntry[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
@@ -292,6 +356,12 @@ export default function App() {
 
   // Transient deep-link state
   const [selectedPackageId, setSelectedPackageId] = useState<string | null>(null);
+  const [resumeCatSessionId, setResumeCatSessionId] = useState<string | null>(null);
+  const [resumePracticeSessionId, setResumePracticeSessionId] = useState<string | null>(null);
+  const [quota, setQuota] = useState<QuotaStatusDTO | null>(null);
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionSummaryDTO[]>([]);
+  const [quotaModalOpen, setQuotaModalOpen] = useState(false);
+  const [premiumMonthlyPriceIdr, setPremiumMonthlyPriceIdr] = useState<number>(49000);
   const [reviewResult, setReviewResult] = useState<ExamResultSummary | null>(null);
   const [practiceQuestionId, setPracticeQuestionId] = useState<string | undefined>(undefined);
   const [practicePreset, setPracticePreset] = useState<PracticePreset>('all');
@@ -303,6 +373,74 @@ export default function App() {
     setToast(msg);
     window.setTimeout(() => setToast(''), 3200);
   }, []);
+
+  const refreshQuotaAndSessions = useCallback(async () => {
+    try {
+      const qRes = await authorizedFetch('/api/quota/status');
+      if (qRes.ok) {
+        const qData = await qRes.json();
+        if (qData?.quota) setQuota(qData.quota as QuotaStatusDTO);
+      }
+    } catch {
+      // ignore transient network failure
+    }
+
+    try {
+      let intelQuery = '';
+      const extraHeaders: Record<string, string> = {};
+      try {
+        const rawIntel = localStorage.getItem('lulusaja_intel_active_session_v1');
+        if (rawIntel) {
+          const parsed = JSON.parse(rawIntel) as { attemptId?: string; attemptToken?: string };
+          if (parsed?.attemptId && parsed?.attemptToken) {
+            intelQuery = `?intelAttemptId=${encodeURIComponent(parsed.attemptId)}`;
+            extraHeaders['x-attempt-token'] = parsed.attemptToken;
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+      const sRes = await authorizedFetch(`/api/sessions/active${intelQuery}`, {
+        headers: extraHeaders,
+      });
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (Array.isArray(sData?.sessions)) {
+          setActiveSessions(sData.sessions as ActiveSessionSummaryDTO[]);
+        }
+      }
+    } catch {
+      // ignore transient network failure
+    }
+  }, []);
+
+  const handleQuotaExhausted = useCallback((nextQuota: QuotaStatusDTO | null) => {
+    if (nextQuota) setQuota(nextQuota);
+    setQuotaModalOpen(true);
+  }, []);
+
+  const handleResumeSession = useCallback((session: ActiveSessionSummaryDTO) => {
+    if (session.sessionKind === 'cat' || session.sessionKind === 'tryout') {
+      setSelectedPackageId(null);
+      setResumeCatSessionId(session.sessionId);
+      navigateView('cat');
+      return;
+    }
+    if (session.sessionKind === 'practice') {
+      setPracticeQuestionId(undefined);
+      setPracticePreset('all');
+      setResumePracticeSessionId(session.sessionId);
+      navigateView('practice');
+      return;
+    }
+    if (session.sessionKind === 'diagnostic') {
+      setOnboardingOpen(true);
+      return;
+    }
+    if (session.sessionKind === 'intelligence') {
+      navigateView('intelligence-test');
+    }
+  }, [navigateView]);
 
   // Sync Tailwind v4 .dark class on <html>
   useEffect(() => {
@@ -372,7 +510,32 @@ export default function App() {
         }
       })
       .catch(() => {});
+
+    fetch('/api/plans')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (Array.isArray(data?.plans)) {
+          const prem = (data.plans as SubscriptionPlanConfig[]).find((p) => p.id === 'PREMIUM');
+          const monthly = prem?.options?.find((o) => o.durationDays === 30) || prem?.options?.[0];
+          const effective = monthly?.promoPriceIdr ?? monthly?.priceIdr;
+          if (typeof effective === 'number' && effective > 0) {
+            setPremiumMonthlyPriceIdr(effective);
+          }
+        }
+      })
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!authReady) return;
+    void refreshQuotaAndSessions();
+  }, [authReady, profile.uid, profile.isGuest, previewMode, refreshQuotaAndSessions]);
+
+  useEffect(() => {
+    if (view === 'dashboard' && authReady) {
+      void refreshQuotaAndSessions();
+    }
+  }, [view, authReady, refreshQuotaAndSessions]);
 
   const pushNotification = useCallback(
     (entry: Omit<NotificationEntry, 'id' | 'read' | 'createdAt'>) => {
@@ -911,6 +1074,7 @@ export default function App() {
           onStartLearning={() => setView('dashboard')}
           onTryCat={() => handleStartPackage(INITIAL_EXAM_PACKAGES[0].id)}
           onOpenAuth={() => setAuthModalOpen(true)}
+          onSelectPlan={() => navigateView('pricing')}
         />
         <AuthModal
           open={authModalOpen}
@@ -930,6 +1094,11 @@ export default function App() {
       <AppShell
         activeView={view}
         onNavigate={(next) => navigateView(next)}
+        activeSettingsTab={settingsTab}
+        onOpenSettingsTab={(tab) => {
+          setSettingsTab(tab);
+          navigateView('settings');
+        }}
         profile={profile}
         entitlement={entitlement}
         previewMode={previewMode}
@@ -966,6 +1135,9 @@ export default function App() {
             {view === 'dashboard' && (
               <DashboardView
                 profile={profile}
+                entitlement={entitlement}
+                quota={quota}
+                activeSessions={activeSessions}
                 attempts={attempts}
                 results={results}
                 mistakeEntries={mistakeEntries}
@@ -977,11 +1149,7 @@ export default function App() {
                 todayDateKey={todayDateKey}
                 onNavigate={setView}
                 onStartPackage={handleStartPackage}
-                onOpenPredictionPractice={() => {
-                  setPracticeQuestionId(undefined);
-                  setPracticePreset('prediksi_2027');
-                  setView('practice');
-                }}
+                onResumeSession={handleResumeSession}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
                 onSkipOnboarding={() =>
                   setOnboarding((prev) => ({
@@ -1041,11 +1209,17 @@ export default function App() {
 
             {view === 'practice' && (
               <PracticeView
-                key={`${practiceQuestionId || 'default'}-${practicePreset}`}
+                key={`${practiceQuestionId || 'default'}-${practicePreset}-${resumePracticeSessionId || 'new'}`}
                 questions={questions}
                 bookmarkedIds={bookmarkedIds}
                 attempts={attempts}
                 mistakeIds={mistakeIds}
+                quota={quota}
+                resumeSessionId={resumePracticeSessionId}
+                onClearResumeSession={() => setResumePracticeSessionId(null)}
+                onQuotaExhausted={handleQuotaExhausted}
+                onQuotaUpdated={(nextQuota) => setQuota(nextQuota)}
+                onSessionChanged={() => void refreshQuotaAndSessions()}
                 onToggleBookmark={handleToggleBookmark}
                 onRecordAttempt={handleRecordAttempt}
                 onAskAiTutor={(q, key) => {
@@ -1053,9 +1227,88 @@ export default function App() {
                   setAiContextSelectedKey(key);
                   setView('ai-tutor');
                 }}
+                onOpenMaterials={() => setView('materials')}
                 onReportQuestion={handleReportQuestion}
                 initialQuestionId={practiceQuestionId}
                 initialPreset={practicePreset}
+              />
+            )}
+
+            {(view === 'smart-learning' || view === 'calendar') && (
+              <SmartLearningView
+                key={view}
+                initialTab={view === 'calendar' ? 'calendar' : 'journey'}
+                config={smartConfig}
+                activities={smartActivities}
+                completedStepIds={smartStepIds}
+                attemptsCount={attempts.length}
+                resultsCount={results.length}
+                completedModulesCount={completedModuleIds.length}
+                flashcardsReviewedCount={Object.keys(flashcardProgress).length}
+                gamesPlayedCount={Object.keys(gameBestScores).length}
+                weakCategory={insights.weakTopics[0]?.category}
+                onSaveConfig={(cfg, generated) => {
+                  setSmartConfig(cfg);
+                  setSmartActivities(generated);
+                  localStorage.setItem(STORAGE_KEYS.smartConfig, JSON.stringify(cfg));
+                  localStorage.setItem(STORAGE_KEYS.smartActivities, JSON.stringify(generated));
+                  showToast('Jadwal belajar personal berhasil disusun.');
+                }}
+                onUpdateActivities={(next) => {
+                  setSmartActivities(next);
+                  localStorage.setItem(STORAGE_KEYS.smartActivities, JSON.stringify(next));
+                }}
+                onToggleJourneyStep={(stepId) => {
+                  setSmartStepIds((prev) => {
+                    const next = prev.includes(stepId)
+                      ? prev.filter((id) => id !== stepId)
+                      : [...prev, stepId];
+                    localStorage.setItem(STORAGE_KEYS.smartSteps, JSON.stringify(next));
+                    return next;
+                  });
+                }}
+                onNavigate={setView}
+              />
+            )}
+
+            {view === 'flashcards' && (
+              <FlashcardsView
+                progress={flashcardProgress}
+                onUpdateProgress={(next) => {
+                  setFlashcardProgress(next);
+                  localStorage.setItem(STORAGE_KEYS.flashcards, JSON.stringify(next));
+                }}
+              />
+            )}
+
+            {view === 'games' && (
+              <EduGamesView
+                bestScores={gameBestScores}
+                playerName={profile.displayName}
+                onRecordGameScore={(gameId, score) => {
+                  setGameBestScores((prev) => {
+                    const best = Math.max(prev[gameId] ?? 0, score);
+                    const next = { ...prev, [gameId]: best };
+                    localStorage.setItem(STORAGE_KEYS.gameBest, JSON.stringify(next));
+                    return next;
+                  });
+                  showToast(`Skor ${score} tercatat pada rekor lokal.`);
+                }}
+              />
+            )}
+
+            {view === 'library' && (
+              <DigitalLibraryView
+                items={libraryItems}
+                isAdmin={entitlement.isSuperAdmin || profile.role === 'admin' || profile.role === 'super_admin'}
+                onAddItem={(item) => {
+                  setLibraryItems((prev) => {
+                    const next = [item, ...prev];
+                    localStorage.setItem(STORAGE_KEYS.libraryItems, JSON.stringify(next));
+                    return next;
+                  });
+                  showToast('Dokumen ditambahkan ke Perpustakaan Digital.');
+                }}
               />
             )}
 
@@ -1064,9 +1317,18 @@ export default function App() {
                 packages={INITIAL_EXAM_PACKAGES}
                 activeConfig={scoringConfig}
                 selectedPackageId={selectedPackageId}
+                resumeSessionId={resumeCatSessionId}
+                quota={quota}
                 userId={profile.uid}
                 onClearSelectedPackage={() => setSelectedPackageId(null)}
-                onResultCompleted={handleExamCompleted}
+                onClearResumeSession={() => setResumeCatSessionId(null)}
+                onQuotaExhausted={handleQuotaExhausted}
+                onQuotaUpdated={(nextQuota) => setQuota(nextQuota)}
+                onSessionChanged={() => void refreshQuotaAndSessions()}
+                onResultCompleted={(res) => {
+                  void handleExamCompleted(res);
+                  void refreshQuotaAndSessions();
+                }}
                 onOpenReview={(res) => {
                   setReviewResult(res);
                   setView('review');
@@ -1076,8 +1338,10 @@ export default function App() {
             )}
 
             {view === 'tryouts' && (
-              <TryoutsView
+              <TryoutCertificatesView
                 packages={INITIAL_EXAM_PACKAGES}
+                results={results}
+                participantName={profile.displayName}
                 onStartPackage={handleStartPackage}
               />
             )}
@@ -1121,10 +1385,10 @@ export default function App() {
             )}
 
             {view === 'analytics' && (
-              <AnalyticsView
+              <AbilityAnalyticsView
+                questions={questions}
                 attempts={attempts}
                 results={results}
-                mistakeIds={mistakeIds}
                 insights={insights}
               />
             )}
@@ -1157,11 +1421,18 @@ export default function App() {
             )}
 
             {view === 'pricing' && (
-              <PricingView
+              <SubscriptionCheckoutView
                 entitlement={entitlement}
                 ownerEmail={profile.email}
+                userDisplayName={profile.displayName}
+                isGuest={Boolean(profile.isGuest)}
                 onOpenAdmin={() => navigateView('admin')}
+                onOpenAuth={() => setAuthModalOpen(true)}
               />
+            )}
+
+            {view === 'intelligence-test' && (
+              <IntelligenceTestView isAuthenticated={!profile.isGuest} />
             )}
 
             {view === 'settings' && (
@@ -1361,6 +1632,24 @@ export default function App() {
           }));
           showToast('Rencana belajar personal disimpan.');
         }}
+        onQuotaExhausted={handleQuotaExhausted}
+        onQuotaUpdated={(nextQuota) => setQuota(nextQuota)}
+        onSessionChanged={() => void refreshQuotaAndSessions()}
+      />
+
+      <QuotaExhaustedModal
+        open={quotaModalOpen}
+        quota={quota}
+        premiumMonthlyPriceIdr={premiumMonthlyPriceIdr}
+        onUpgrade={() => {
+          setQuotaModalOpen(false);
+          navigateView('pricing');
+        }}
+        onBackToDashboard={() => {
+          setQuotaModalOpen(false);
+          navigateView('dashboard');
+        }}
+        onClose={() => setQuotaModalOpen(false)}
       />
 
       <AuthModal
@@ -1373,7 +1662,7 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-5 right-5 z-50 rounded-xl bg-navy-900 dark:bg-blue-700 text-white px-4 py-3 text-sm font-medium shadow-lg"
+          className="fixed bottom-5 right-5 z-50 rounded-[12px] bg-[#191B30] dark:bg-[#5145B8] border border-[#303044] dark:border-[#8073E5]/40 text-[#F5F5FA] px-4 py-3 text-[14px] font-medium shadow-lg"
         >
           {toast}
         </div>

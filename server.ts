@@ -54,7 +54,44 @@ import {
   selectConfidentialExamPool,
   validatePackageCategoryCounts,
 } from './server/accessControl.ts';
-import { registerQuestionReportRoutes } from './server/routes/questionReports.ts';
+import {
+  computeEffectivePlanPrice,
+  createDefaultPaymentConfig,
+  createDefaultPlansConfig,
+  evaluateInvoiceTransition,
+  exportInvoicesToCsv,
+  generateInvoiceNumber,
+  isPaymentMethodReady,
+  validatePaymentProofUpload,
+  type InvoiceRecord,
+  type PaymentSettingsConfig,
+  type SubscriptionPlanConfig,
+  type UserSubscriptionEntitlement,
+} from './src/lib/commerce.ts';
+import { INITIAL_DIGITAL_LIBRARY, type DigitalLibraryItem } from './src/data/digitalLibrary.ts';
+import { INITIAL_INTELLIGENCE_BANK } from './src/data/intelligenceBank.ts';
+import {
+  DEFAULT_INTELLIGENCE_TEST_VERSION,
+  DEFAULT_IQ_VALIDATION_GATES,
+  INTELLIGENCE_DOMAINS,
+} from './src/lib/intelligenceEngine.ts';
+import { registerIntelligenceTestRoutes } from './server/routes/intelligenceTest.ts';
+import type {
+  ActiveSessionSummaryDTO,
+  DailyQuotaUsageAdminRow,
+  QuotaActorType,
+  QuotaSettingsConfig,
+  QuotaStatusDTO,
+  RecentExamSessionAdminRow,
+} from './src/lib/quota.ts';
+import {
+  DAILY_FREE_QUESTION_LIMIT_DEFAULT,
+  buildQuotaStatus,
+  createDefaultQuotaSettings,
+  getWibDateKey,
+  isFull110Package,
+} from './src/lib/quota.ts';
+import { hashUserKey } from './server/questionStorage.ts';
 import type {
   ContentPipelineLog,
   ExamAnswerRecord,
@@ -66,6 +103,11 @@ import type {
   Question,
   UpdateScheduleConfig,
 } from './src/types.ts';
+import type {
+  StoredPracticeSession,
+  StoredPracticeSessionAnswer,
+  TryoutEventConfig,
+} from './server/persistentStore.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -83,27 +125,10 @@ let store: PersistentStore;
 type ServerExamSession = StoredExamSession;
 let activeScoringConfig: ExamScoringConfig = structuredClone(DEFAULT_2024_SKD_CONFIG);
 
-// Active bank cache synchronized with persistent store via catalog_meta version check
+// Active bank cache synchronized with persistent store on publish/boot
 let publishedQuestionBank: Question[] = [...ENRICHED_INITIAL_QUESTIONS];
 let publishedBankVersion = new Date().toISOString();
-let lastCatalogCheckMs = 0;
-const CATALOG_META_CHECK_TTL_MS = 5_000;
 let lastSourceSnapshots: SourceSnapshotRecord[] = [];
-
-async function syncCatalogIfStale(force: boolean = false): Promise<void> {
-  if (!store) return;
-  const now = Date.now();
-  if (!force && now - lastCatalogCheckMs < CATALOG_META_CHECK_TTL_MS) return;
-  lastCatalogCheckMs = now;
-  const meta = await store.getCatalogMeta();
-  if (meta && meta.catalogVersion && meta.catalogVersion !== publishedBankVersion) {
-    const fresh = await store.getPublishedBank();
-    if (fresh && fresh.questions.length > 0) {
-      publishedQuestionBank = fresh.questions;
-      publishedBankVersion = fresh.version;
-    }
-  }
-}
 
 // Owner-configurable AI cost governance & safety controls
 const aiGovernanceConfig = {
@@ -272,12 +297,12 @@ const startExamSchema = z.object({
 
 const saveAnswerSchema = z.object({
   sessionId: z.string().min(1).max(128),
-  questionId: z.string().min(1).max(128),
-  selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']).nullable(),
+  questionId: z.string().min(1).max(128).optional(),
+  selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']).nullable().optional(),
   uncertain: z.boolean().default(false),
   timeSpentSeconds: z.number().min(0).max(18000).default(0),
   currentIndex: z.number().int().min(0).max(300).optional(),
-  clientSeq: z.number().int().min(0).max(1_000_000).optional(),
+  clientSeq: z.number().int().min(1).max(10_000_000).optional(),
   savedAtMs: z.number().int().min(0).optional(),
 });
 
@@ -344,53 +369,33 @@ async function startServer() {
     });
   }
 
+  await store.seedIntelligenceCatalog({
+    testVersion: DEFAULT_INTELLIGENCE_TEST_VERSION,
+    domains: INTELLIGENCE_DOMAINS,
+    questions: INITIAL_INTELLIGENCE_BANK,
+    validationGates: DEFAULT_IQ_VALIDATION_GATES,
+  });
+
   const app = express();
   app.set('trust proxy', true);
   app.disable('x-powered-by');
-  const allowedOrigins = new Set(
-    (process.env.ALLOWED_ORIGINS || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean)
-  );
-  app.use((req: Request, res: Response, next) => {
+  app.use((_req: Request, res: Response, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-    if (isProduction) {
-      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
-      res.setHeader(
-        'Content-Security-Policy',
-        "default-src 'self'; script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';"
-      );
-    }
-    const origin = req.headers.origin;
-    if (origin && allowedOrigins.has(origin)) {
-      res.setHeader('Access-Control-Allow-Origin', origin);
-      res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, x-exam-session-token, x-idempotency-key');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
-    }
-    if (req.method === 'OPTIONS') {
-      res.status(204).end();
-      return;
-    }
     next();
   });
-  app.use(express.json({ limit: '1mb' }));
-
-  registerQuestionReportRoutes(app, {
-    getStore: () => store,
-    questionExists: async (questionId) => {
-      await syncCatalogIfStale();
-      const found = await store.getPublicQuestionById(questionId);
-      return Boolean(found) || publishedQuestionBank.some((q) => q.id === questionId);
-    },
-    onPipelineLog: async (entry) => {
-      await recordPipelineLog(entry);
-    },
+  const defaultJsonParser = express.json({ limit: '1mb' });
+  app.use((req: Request, res: Response, next) => {
+    const isLargeUploadRoute =
+      req.method === 'POST' &&
+      (req.path === '/api/admin/payments/config' ||
+        /^\/api\/invoices\/[^/]+\/proof$/.test(req.path));
+    if (isLargeUploadRoute) {
+      next();
+      return;
+    }
+    defaultJsonParser(req, res, next);
   });
 
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -399,7 +404,6 @@ async function startServer() {
       ok: true,
       service: 'lulusaja-api',
       persistenceMode: storeStatus.persistenceMode,
-      schemaMode: storeStatus.schemaMode,
       isDurable: storeStatus.isDurable,
       storageBlocker: storeStatus.storageBlocker,
       schedulerSecretConfigured: schedulerSecretConfigured(),
@@ -408,45 +412,6 @@ async function startServer() {
       ownerClaimsNote:
         'Custom claims Firebase Admin memerlukan proyek dengan billing/IAM aktif; verifikasi email_verified di Firebase Auth tetap aktif hanya untuk pemilik utama.',
       timestamp: new Date().toISOString(),
-    });
-  });
-
-  app.get('/api/bank/catalog-status', async (_req: Request, res: Response) => {
-    await syncCatalogIfStale();
-    const meta = await store.getCatalogMeta();
-    res.json({
-      schemaMode: store.getStatus().schemaMode,
-      readMode: meta?.readMode || 'per-question',
-      catalogVersion: meta?.catalogVersion || publishedBankVersion,
-      catalogSeq: meta?.catalogSeq || 0,
-      totalQuestions: meta?.totalQuestions ?? publishedQuestionBank.length,
-      publishedQuestions: meta?.publishedQuestions ?? publishedQuestionBank.length,
-      byCategory: meta?.byCategory || computeBankCoverage(publishedQuestionBank).byCategory,
-    });
-  });
-
-  app.post('/api/account/deletion-request', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = req.authUser!;
-    if (user.isPrimaryOwner) {
-      res.status(403).json({
-        error: 'Akun pemilik utama (PLATFORM_OWNER) dilindungi dan tidak dapat dihapus melalui permintaan mandiri.',
-      });
-      return;
-    }
-    const nowIso = new Date().toISOString();
-    await store.appendAuditLog({
-      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      actorUid: user.uid,
-      actorEmail: user.email,
-      action: 'ACCOUNT_DELETION_REQUEST',
-      detail: `Pengguna meminta penghapusan akun & data pribadi (perlu verifikasi ulang & eksekusi admin).`,
-      createdAt: nowIso,
-    });
-    res.status(202).json({
-      ok: true,
-      status: 'requested',
-      message:
-        'Permintaan penghapusan akun Anda telah dicatat dalam log audit untuk diproses dengan verifikasi identitas. Tidak ada data yang dihapus tanpa konfirmasi akhir.',
     });
   });
 
@@ -605,36 +570,15 @@ async function startServer() {
   });
 
   // Public question catalog endpoint — strips confidential answer keys, scoring weights, and explanations!
-  app.get('/api/questions/published', async (req: Request, res: Response) => {
-    await syncCatalogIfStale();
-    const rawCat = String(req.query.category || '').toUpperCase();
-    const category =
-      rawCat === 'TWK' || rawCat === 'TIU' || rawCat === 'TKP' ? (rawCat as ExamCategory) : undefined;
-    const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : undefined;
+  app.get('/api/questions/published', (req: Request, res: Response) => {
+    const category = String(req.query.category || '').toUpperCase();
     const page = Math.max(1, Number(req.query.page || 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(req.query.limit || 20) || 20));
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.limit || 60) || 60));
 
-    if (cursor || !req.query.page) {
-      const paged = await store.listPublicQuestionsPage({
-        category,
-        limit: pageSize,
-        cursor,
-      });
-      res.json({
-        bankVersion: paged.catalogVersion || publishedBankVersion,
-        pool: 'public-catalog-no-keys',
-        limit: pageSize,
-        count: paged.items.length,
-        hasMore: paged.hasMore,
-        nextCursor: paged.nextCursor,
-        questions: paged.items,
-      });
-      return;
-    }
-
-    const filtered = category
-      ? publishedQuestionBank.filter((q) => q.category === category)
-      : publishedQuestionBank;
+    const filtered =
+      category === 'TWK' || category === 'TIU' || category === 'TKP'
+        ? publishedQuestionBank.filter((q) => q.category === category)
+        : publishedQuestionBank;
 
     const total = filtered.length;
     const start = (page - 1) * pageSize;
@@ -647,8 +591,6 @@ async function startServer() {
       page,
       limit: pageSize,
       total,
-      hasMore: start + pageSize < total,
-      nextCursor: null,
       count: publicCatalog.length,
       questions: publicCatalog,
     });
@@ -656,8 +598,7 @@ async function startServer() {
 
   // Separate learning-mode practice endpoint (explicitly labeled non-confidential study pool)
   // Requests for premium pool (?pool=premium) enforce server-side subscription entitlement.
-  app.get('/api/questions/learning', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
-    await syncCatalogIfStale();
+  app.get('/api/questions/learning', attachOptionalAuth, (req: AuthenticatedRequest, res: Response) => {
     const category = String(req.query.category || '').toUpperCase();
     const requestedPool = String(req.query.pool || 'standard').toLowerCase();
     const page = Math.max(1, Number(req.query.page || 1) || 1);
@@ -710,22 +651,657 @@ async function startServer() {
     });
   });
 
-  // Single-question learning-mode grading endpoint (reveals explanation only after student submits an answer)
-  app.post('/api/questions/check', (req: Request, res: Response) => {
+  // Daily Free Quota (WIB / Asia/Jakarta) & Actor Identity Helpers
+  const ANON_TOKEN_REGEX = /^[a-zA-Z0-9_-]{16,96}$/;
+
+  interface QuotaActor {
+    actorType: QuotaActorType;
+    actorKeyHash: string;
+    ownerUserId: string;
+    actorLabel: string;
+    userEmail?: string;
+    anonToken?: string;
+  }
+
+  function resolveQuotaActor(req: AuthenticatedRequest, res?: Response): QuotaActor {
+    if (req.authUser?.uid) {
+      const hash = hashUserKey(`uid:${req.authUser.uid}`);
+      return {
+        actorType: 'user',
+        actorKeyHash: hash,
+        ownerUserId: req.authUser.uid,
+        actorLabel: req.authUser.email || `uid:${req.authUser.uid.slice(0, 8)}`,
+        userEmail: req.authUser.email,
+      };
+    }
+    const headerToken = String(req.headers['x-anon-session'] || '').trim();
+    const anonToken = ANON_TOKEN_REGEX.test(headerToken)
+      ? headerToken
+      : `anon-${crypto.randomBytes(16).toString('hex')}`;
+    if (res && !res.headersSent) {
+      res.setHeader('x-anon-session', anonToken);
+    }
+    const hash = hashUserKey(`anon:${anonToken}`);
+    return {
+      actorType: 'guest',
+      actorKeyHash: hash,
+      ownerUserId: `guest:${hash}`,
+      actorLabel: `Tamu (${hash.slice(0, 8)})`,
+      anonToken,
+    };
+  }
+
+  async function getEffectiveQuotaConfig(): Promise<QuotaSettingsConfig> {
+    const saved = await store.getQuotaSettings();
+    const base = saved ?? createDefaultQuotaSettings();
+    const plans = await store.getPlansConfig();
+    const freePlan = plans?.find((p) => p.id === 'FREE');
+    const dailyLimit =
+      typeof saved?.dailyFreeQuestionLimit === 'number' && saved.dailyFreeQuestionLimit >= 0
+        ? saved.dailyFreeQuestionLimit
+        : typeof freePlan?.dailyQuestionLimit === 'number'
+          ? freePlan.dailyQuestionLimit
+          : DAILY_FREE_QUESTION_LIMIT_DEFAULT;
+    const maxFreeSim = Math.max(
+      1,
+      Math.min(dailyLimit || DAILY_FREE_QUESTION_LIMIT_DEFAULT, base.maxFreeSimQuestions ?? dailyLimit)
+    );
+    return {
+      ...base,
+      dailyFreeQuestionLimit: dailyLimit,
+      maxFreeSimQuestions: maxFreeSim,
+      resetTimezone: 'Asia/Jakarta',
+    };
+  }
+
+  async function resolveUserTierForQuota(authUser?: AuthenticatedRequest['authUser']): Promise<{
+    tier: 'FREE' | 'PREMIUM' | 'PRO_AI' | 'OWNER_LIFETIME';
+    subscriptionExpiresAt: string | null;
+  }> {
+    if (!authUser) {
+      return { tier: 'FREE', subscriptionExpiresAt: null };
+    }
+    if (authUser.isPrimaryOwner || authUser.isSuperAdmin) {
+      return { tier: 'OWNER_LIFETIME', subscriptionExpiresAt: null };
+    }
+    const nowMs = Date.now();
+    // 1. Check server-side persistent entitlement (approved invoice or admin activation)
+    const persistedEnt = await store.getUserEntitlement(authUser.uid);
+    if (
+      persistedEnt &&
+      persistedEnt.status === 'active' &&
+      (persistedEnt.tier === 'PREMIUM' || persistedEnt.tier === 'PRO_AI')
+    ) {
+      const expMs = persistedEnt.expiresAt ? Date.parse(persistedEnt.expiresAt) : Infinity;
+      if (Number.isNaN(expMs) || expMs > nowMs) {
+        return {
+          tier: persistedEnt.tier,
+          subscriptionExpiresAt: persistedEnt.expiresAt || null,
+        };
+      }
+    }
+    // 2. Fallback to verified Firebase Auth custom claims
+    const baseEnt = resolveRequestEntitlement(authUser);
+    if (baseEnt.tier === 'PRO_AI' || baseEnt.tier === 'PREMIUM') {
+      return {
+        tier: baseEnt.tier,
+        subscriptionExpiresAt: authUser.subscriptionExpiresAt ?? null,
+      };
+    }
+    return { tier: 'FREE', subscriptionExpiresAt: null };
+  }
+
+  async function buildActorQuotaStatus(actor: QuotaActor, authUser?: AuthenticatedRequest['authUser']): Promise<QuotaStatusDTO> {
+    const [cfg, tierInfo] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      resolveUserTierForQuota(authUser),
+    ]);
+    const dateKey = getWibDateKey();
+    const ledger = await store.getDailyQuotaLedger(actor.actorKeyHash, dateKey);
+    return buildQuotaStatus({
+      actorType: actor.actorType,
+      actorKeyHash: actor.actorKeyHash,
+      servedCountToday: ledger?.questionIds.length ?? 0,
+      dailyFreeLimit: cfg.dailyFreeQuestionLimit,
+      tier: tierInfo.tier,
+      subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+      anonToken: actor.anonToken,
+    });
+  }
+
+  function sanitizePracticeQuestion(
+    q: Question,
+    revealedAnswer?: StoredPracticeSessionAnswer
+  ) {
+    const publicOnly = stripQuestionSecrets(q, false).publicQuestion;
+    if (!revealedAnswer || !revealedAnswer.selectedKey) {
+      return publicOnly;
+    }
+    return {
+      ...publicOnly,
+      correctKey: q.correctKey ?? null,
+      detailedExplanation: q.detailedExplanation,
+      quickTip: q.quickTip,
+      underlyingConcept: q.underlyingConcept,
+      optionFeedback: q.options.map((o) => ({
+        key: o.key,
+        score: o.score,
+        explanation: o.explanation,
+      })),
+    };
+  }
+
+  function canAccessPracticeSession(
+    req: AuthenticatedRequest,
+    actor: QuotaActor,
+    session: StoredPracticeSession
+  ): boolean {
+    if (req.authUser?.isAdmin || req.authUser?.isSuperAdmin) return true;
+    if (session.actorKeyHash === actor.actorKeyHash) return true;
+    if (req.authUser?.uid && session.userId === req.authUser.uid) return true;
+    const providedToken = String(req.headers['x-exam-session-token'] || '');
+    if (providedToken) {
+      const a = Buffer.from(providedToken, 'utf8');
+      const b = Buffer.from(session.sessionAccessToken, 'utf8');
+      if (a.length === b.length && crypto.timingSafeEqual(a, b)) return true;
+    }
+    return false;
+  }
+
+  function capCategoryCounts(
+    counts: Record<ExamCategory, number>,
+    maxTotal: number
+  ): Record<ExamCategory, number> {
+    const cap = Math.max(0, Math.floor(maxTotal));
+    const total = (counts.TWK || 0) + (counts.TIU || 0) + (counts.TKP || 0);
+    if (total <= cap) return { ...counts };
+    if (cap === 0) return { TWK: 0, TIU: 0, TKP: 0 };
+
+    const cats: ExamCategory[] = ['TWK', 'TIU', 'TKP'];
+    const result: Record<ExamCategory, number> = { TWK: 0, TIU: 0, TKP: 0 };
+    const fractions: Array<{ cat: ExamCategory; frac: number }> = [];
+    let assigned = 0;
+
+    for (const cat of cats) {
+      const exact = ((counts[cat] || 0) * cap) / total;
+      const floored = Math.floor(exact);
+      result[cat] = floored;
+      assigned += floored;
+      fractions.push({ cat, frac: exact - floored });
+    }
+    fractions.sort((a, b) => b.frac - a.frac);
+    let idx = 0;
+    while (assigned < cap && idx < fractions.length * 3) {
+      const c = fractions[idx % fractions.length].cat;
+      if (result[c] < (counts[c] || 0)) {
+        result[c] += 1;
+        assigned += 1;
+      }
+      idx += 1;
+    }
+    return result;
+  }
+
+  // Real backend quota status endpoint (WIB / Asia/Jakarta reset)
+  app.get('/api/quota/status', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const actor = resolveQuotaActor(req, res);
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
+    res.json({ quota, serverNowMs: Date.now() });
+  });
+
+  // Aggregated active/incomplete sessions for Dashboard "Lanjutkan Belajar"
+  app.get('/api/sessions/active', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const actor = resolveQuotaActor(req, res);
+    const nowMs = Date.now();
+    const sessions: ActiveSessionSummaryDTO[] = [];
+
+    // 1. Active CAT / Tryout sessions
+    const examSessions = await store.listExamSessionsForUser(actor.ownerUserId);
+    for (const s of examSessions) {
+      if (s.submitted) continue;
+      if (nowMs >= s.endsAtMs) {
+        // Lazily auto-finalize expired sessions idempotently
+        s.submitted = true;
+        s.submittedAtMs = s.endsAtMs;
+        s.result = evaluateExamSession({
+          resultId: `res-${crypto.randomBytes(6).toString('hex')}`,
+          sessionId: s.sessionId,
+          packageId: s.packageId,
+          packageTitle: s.packageTitle,
+          questions: s.questions,
+          answers: s.answers,
+          config: s.configSnapshot,
+          durationSeconds: s.durationSeconds,
+          timeTakenSeconds: s.durationSeconds,
+        });
+        await store.saveExamSession(s);
+        await store.saveExamResult(s.result);
+        continue;
+      }
+      const total = s.publicQuestions.length || 1;
+      const answerVals = Object.values(s.answers || {});
+      const answeredCount = answerVals.filter((a) => Boolean(a.selectedKey)).length;
+      const flaggedCount = answerVals.filter((a) => Boolean(a.uncertain)).length;
+      const pkg = INITIAL_EXAM_PACKAGES.find((p) => p.id === s.packageId);
+      const isTryout = pkg && (pkg.type === 'Nasional' || pkg.type === 'Bulanan' || pkg.type === 'Harian' || pkg.type === 'Premium');
+      sessions.push({
+        sessionId: s.sessionId,
+        sessionKind: isTryout ? 'tryout' : 'cat',
+        packageId: s.packageId,
+        packageTitle: s.packageTitle,
+        category: pkg?.categoryFocus || 'SKD Lengkap',
+        answeredCount,
+        totalQuestions: s.publicQuestions.length,
+        flaggedCount,
+        currentIndex: s.currentIndex || 0,
+        isTimed: true,
+        startedAtMs: s.startedAtMs,
+        endsAtMs: s.endsAtMs,
+        remainingSeconds: Math.max(0, Math.floor((s.endsAtMs - nowMs) / 1000)),
+        serverNowMs: nowMs,
+        updatedAtMs: s.startedAtMs,
+        progressPercent: Math.round((answeredCount / total) * 100),
+      });
+    }
+
+    // 2. Active Practice / Diagnostic sessions
+    const practiceSessions = await store.listActivePracticeSessionsForActor(actor.actorKeyHash);
+    for (const p of practiceSessions) {
+      const total = p.questionIds.length || 1;
+      const vals = Object.values(p.answers || {});
+      const answeredCount = vals.filter((a) => Boolean(a.selectedKey)).length;
+      const flaggedCount = vals.filter((a) => Boolean(a.flagged)).length;
+      sessions.push({
+        sessionId: p.sessionId,
+        sessionKind: p.mode,
+        packageId: `practice-${p.mode}`,
+        packageTitle: p.title,
+        category: p.category,
+        answeredCount,
+        totalQuestions: p.questionIds.length,
+        flaggedCount,
+        currentIndex: p.currentIndex || 0,
+        isTimed: false,
+        startedAtMs: p.startedAtMs,
+        endsAtMs: null,
+        remainingSeconds: null,
+        serverNowMs: nowMs,
+        updatedAtMs: p.updatedAtMs,
+        progressPercent: Math.round((answeredCount / total) * 100),
+      });
+    }
+
+    // 3. Active Intelligence Test attempt (for signed-in user or matching guest token)
+    try {
+      const intelAttemptIdQuery = String(req.query.intelAttemptId || '').trim();
+      const intelAttemptToken = String(req.headers['x-attempt-token'] || '').trim();
+      const candidates = req.authUser?.uid
+        ? (await store.listIntelligenceAttempts()).filter((a) => !a.isGuest && a.userId === req.authUser!.uid && !a.submitted)
+        : intelAttemptIdQuery
+          ? [await store.getIntelligenceAttempt(intelAttemptIdQuery)].filter(
+              (a): a is NonNullable<typeof a> =>
+                Boolean(a && !a.submitted && intelAttemptToken && a.attemptToken === intelAttemptToken)
+            )
+          : [];
+      for (const a of candidates) {
+        const endsMs = a.endsAtMs;
+        if (Number.isFinite(endsMs) && nowMs >= endsMs) continue;
+        const ansValues = Object.values(a.answers || {});
+        const answeredCount = ansValues.filter((r) => Boolean(r.selectedOptionId)).length;
+        const flaggedCount = ansValues.filter((r) => Boolean(r.flagged)).length;
+        const latestAnsMs = ansValues.reduce((max, r) => Math.max(max, Date.parse(r.savedAt) || 0), 0);
+        const total = a.questionIds.length || 1;
+        sessions.push({
+          sessionId: a.attemptId,
+          sessionKind: 'intelligence',
+          packageId: 'intelligence-test',
+          packageTitle: 'LulusAja Intelligence Test',
+          category: 'Asesmen Kognitif',
+          answeredCount,
+          totalQuestions: a.questionIds.length,
+          flaggedCount,
+          currentIndex: a.currentIndex || 0,
+          isTimed: true,
+          startedAtMs: a.startedAtMs || nowMs,
+          endsAtMs: Number.isFinite(endsMs) ? endsMs : null,
+          remainingSeconds: Number.isFinite(endsMs) ? Math.max(0, Math.floor((endsMs - nowMs) / 1000)) : null,
+          serverNowMs: nowMs,
+          updatedAtMs: latestAnsMs || a.startedAtMs || nowMs,
+          progressPercent: Math.round((answeredCount / total) * 100),
+        });
+      }
+    } catch {
+      // Ignore intelligence lookup errors so core sessions still load
+    }
+
+    sessions.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    res.json({ sessions, serverNowMs: nowMs, anonToken: actor.anonToken });
+  });
+
+  // Persistent Practice & Diagnostic Session APIs (auto-save, anti-reset, atomic daily quota)
+  const startPracticeSchema = z.object({
+    mode: z.enum(['practice', 'diagnostic']).default('practice'),
+    title: z.string().min(2).max(120).optional(),
+    category: z.enum(['ALL', 'TWK', 'TIU', 'TKP']).default('ALL'),
+    questionIds: z.array(z.string().min(1).max(128)).max(50).optional(),
+    desiredCount: z.number().int().min(1).max(30).default(10),
+    resumeSessionId: z.string().min(1).max(128).optional(),
+  });
+
+  app.post('/api/practice/start', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = startPracticeSchema.safeParse(req.body || {});
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Permintaan memulai latihan tidak valid.' });
+      return;
+    }
+    const actor = resolveQuotaActor(req, res);
+    const { mode, category, desiredCount, resumeSessionId } = parsed.data;
+
+    // Resume existing session without charging quota again
+    if (resumeSessionId) {
+      const existing = await store.getPracticeSession(resumeSessionId);
+      if (existing && canAccessPracticeSession(req, actor, existing)) {
+        const questions = existing.questionIds
+          .map((id) => publishedQuestionBank.find((q) => q.id === id))
+          .filter((q): q is Question => Boolean(q))
+          .map((q) => sanitizePracticeQuestion(q, existing.answers[q.id]));
+        const quota = await buildActorQuotaStatus(actor, req.authUser);
+        res.json({
+          sessionToken: existing.sessionAccessToken,
+          resumed: true,
+          quota,
+          session: {
+            sessionId: existing.sessionId,
+            mode: existing.mode,
+            title: existing.title,
+            category: existing.category,
+            currentIndex: existing.currentIndex,
+            status: existing.status,
+            startedAtMs: existing.startedAtMs,
+            updatedAtMs: existing.updatedAtMs,
+            answers: existing.answers,
+            questions,
+          },
+        });
+        return;
+      }
+    }
+
+    const [cfg, tierInfo] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      resolveUserTierForQuota(req.authUser),
+    ]);
+    const isUnlimited = tierInfo.tier !== 'FREE';
+    const dateKey = getWibDateKey();
+    const ledgerBefore = await store.getDailyQuotaLedger(actor.actorKeyHash, dateKey);
+    const alreadyServedSet = new Set(ledgerBefore?.questionIds ?? []);
+
+    const pool = selectConfidentialExamPool(publishedQuestionBank).filter((q) =>
+      category === 'ALL' ? true : q.category === category
+    );
+    let candidateQuestions: Question[] = [];
+    if (parsed.data.questionIds && parsed.data.questionIds.length > 0) {
+      const idSet = new Set(parsed.data.questionIds);
+      candidateQuestions = parsed.data.questionIds
+        .map((id) => pool.find((q) => q.id === id) || publishedQuestionBank.find((q) => q.id === id))
+        .filter((q): q is Question => Boolean(q && idSet.has(q.id)));
+    } else if (mode === 'diagnostic') {
+      const twk = pool.filter((q) => q.category === 'TWK').slice(0, 2);
+      const tiu = pool.filter((q) => q.category === 'TIU').slice(0, 2);
+      const tkp = pool.filter((q) => q.category === 'TKP').slice(0, 2);
+      candidateQuestions = [...twk, ...tiu, ...tkp];
+    } else {
+      // Prioritize already-served questions first only when quota is exhausted? No — for fresh practice,
+      // prefer unserved questions while quota remains, and only fall back cleanly.
+      const unserved = pool.filter((q) => !alreadyServedSet.has(q.id));
+      const served = pool.filter((q) => alreadyServedSet.has(q.id));
+      candidateQuestions = [...unserved, ...served].slice(0, Math.max(desiredCount, 1));
+    }
+
+    if (candidateQuestions.length === 0) {
+      res.status(404).json({ error: 'Tidak ada soal yang tersedia untuk kategori ini.' });
+      return;
+    }
+
+    let selectedIds = candidateQuestions.map((q) => q.id);
+    if (!isUnlimited) {
+      const outcome = await store.consumeDailyQuotaAtomic({
+        actorKeyHash: actor.actorKeyHash,
+        actorType: actor.actorType,
+        userEmail: actor.userEmail,
+        dateKey,
+        requestedIds: selectedIds,
+        limit: cfg.dailyFreeQuestionLimit,
+      });
+      if (outcome.allowedIds.length === 0) {
+        const quota = buildQuotaStatus({
+          actorType: actor.actorType,
+          actorKeyHash: actor.actorKeyHash,
+          servedCountToday: outcome.usedCount,
+          dailyFreeLimit: cfg.dailyFreeQuestionLimit,
+          tier: tierInfo.tier,
+          subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+          anonToken: actor.anonToken,
+        });
+        res.status(403).json({
+          code: 'DAILY_QUOTA_EXHAUSTED',
+          error: `Kamu sudah menggunakan ${cfg.dailyFreeQuestionLimit} soal gratis hari ini. Lanjutkan dengan LulusAja Premium atau tunggu reset 00.00 WIB.`,
+          quota,
+        });
+        return;
+      }
+      selectedIds = outcome.allowedIds;
+    }
+
+    const selectedQuestions = selectedIds
+      .map((id) => publishedQuestionBank.find((q) => q.id === id))
+      .filter((q): q is Question => Boolean(q));
+
+    const nowMs = Date.now();
+    const session: StoredPracticeSession = {
+      sessionId: `prac-${crypto.randomBytes(8).toString('hex')}`,
+      sessionAccessToken: crypto.randomBytes(24).toString('hex'),
+      mode,
+      actorKeyHash: actor.actorKeyHash,
+      userId: actor.ownerUserId,
+      actorLabel: actor.actorLabel,
+      title:
+        parsed.data.title ||
+        (mode === 'diagnostic'
+          ? 'Tes Diagnostik Awal SKD'
+          : category === 'ALL'
+            ? 'Latihan Soal Campuran SKD'
+            : `Latihan Soal ${category}`),
+      category: category === 'ALL' ? 'SKD Lengkap' : category,
+      questionIds: selectedQuestions.map((q) => q.id),
+      questionVersions: Object.fromEntries(selectedQuestions.map((q) => [q.id, q.version || 1])),
+      currentIndex: 0,
+      answers: {},
+      status: 'active',
+      startedAtMs: nowMs,
+      updatedAtMs: nowMs,
+    };
+    await store.savePracticeSession(session);
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
+
+    res.json({
+      sessionToken: session.sessionAccessToken,
+      resumed: false,
+      quota,
+      session: {
+        sessionId: session.sessionId,
+        mode: session.mode,
+        title: session.title,
+        category: session.category,
+        currentIndex: session.currentIndex,
+        status: session.status,
+        startedAtMs: session.startedAtMs,
+        updatedAtMs: session.updatedAtMs,
+        answers: session.answers,
+        questions: selectedQuestions.map((q) => sanitizePracticeQuestion(q)),
+      },
+    });
+  });
+
+  app.get('/api/practice/session/:sessionId', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const actor = resolveQuotaActor(req, res);
+    const session = await store.getPracticeSession(req.params.sessionId);
+    if (!session) {
+      res.status(404).json({ error: 'Sesi latihan tidak ditemukan.' });
+      return;
+    }
+    if (!canAccessPracticeSession(req, actor, session)) {
+      res.status(403).json({ error: 'Akses ditolak: sesi latihan ini bukan milik Anda.' });
+      return;
+    }
+    const questions = session.questionIds
+      .map((id) => publishedQuestionBank.find((q) => q.id === id))
+      .filter((q): q is Question => Boolean(q))
+      .map((q) => sanitizePracticeQuestion(q, session.answers[q.id]));
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
+    res.json({
+      quota,
+      session: {
+        sessionId: session.sessionId,
+        mode: session.mode,
+        title: session.title,
+        category: session.category,
+        currentIndex: session.currentIndex,
+        status: session.status,
+        startedAtMs: session.startedAtMs,
+        updatedAtMs: session.updatedAtMs,
+        answers: session.answers,
+        questions,
+      },
+    });
+  });
+
+  const savePracticeSchema = z.object({
+    sessionId: z.string().min(1).max(128),
+    questionId: z.string().min(1).max(128).optional(),
+    selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']).nullable().optional(),
+    flagged: z.boolean().optional(),
+    currentIndex: z.number().int().min(0).max(200).optional(),
+    clientSeq: z.number().int().min(1).max(10_000_000).optional(),
+  });
+
+  app.post('/api/practice/save', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = savePracticeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Data penyimpanan latihan tidak valid.' });
+      return;
+    }
+    const actor = resolveQuotaActor(req, res);
+    const session = await store.getPracticeSession(parsed.data.sessionId);
+    if (!session) {
+      res.status(404).json({ error: 'Sesi latihan tidak ditemukan.' });
+      return;
+    }
+    if (!canAccessPracticeSession(req, actor, session)) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    if (session.status !== 'active') {
+      res.status(409).json({ error: 'Sesi latihan sudah selesai.' });
+      return;
+    }
+    if (!parsed.data.questionId) {
+      if (typeof parsed.data.currentIndex === 'number') {
+        session.currentIndex = Math.max(
+          0,
+          Math.min(Math.max(0, session.questionIds.length - 1), parsed.data.currentIndex)
+        );
+        session.updatedAtMs = Date.now();
+        await store.savePracticeSession(session);
+      }
+      res.json({ ok: true, savedAt: new Date().toISOString(), currentIndex: session.currentIndex });
+      return;
+    }
+    if (!session.questionIds.includes(parsed.data.questionId)) {
+      res.status(400).json({ error: 'ID soal tidak sesuai dengan sesi latihan ini.' });
+      return;
+    }
+    const existingAns = session.answers[parsed.data.questionId];
+    const nowIso = new Date().toISOString();
+    const answerRecord: StoredPracticeSessionAnswer = {
+      questionId: parsed.data.questionId,
+      selectedKey:
+        parsed.data.selectedKey !== undefined ? parsed.data.selectedKey : (existingAns?.selectedKey ?? null),
+      flagged: parsed.data.flagged !== undefined ? parsed.data.flagged : (existingAns?.flagged ?? false),
+      isCorrect: existingAns?.isCorrect,
+      earnedScore: existingAns?.earnedScore,
+      savedAt: nowIso,
+      clientSeq: parsed.data.clientSeq ?? ((existingAns?.clientSeq ?? 0) + 1),
+    };
+    const saveRes = await store.savePracticeAnswer(
+      session.sessionId,
+      answerRecord,
+      parsed.data.currentIndex
+    );
+    if (!saveRes.saved && saveRes.reason === 'STALE_WRITE') {
+      res.json({ ok: true, staleIgnored: true, clientSeq: saveRes.clientSeq });
+      return;
+    }
+    if (!saveRes.saved) {
+      res.status(409).json({ error: 'Gagal menyimpan jawaban latihan.', reason: saveRes.reason });
+      return;
+    }
+    res.json({ ok: true, savedAt: nowIso, clientSeq: saveRes.clientSeq });
+  });
+
+  app.post('/api/practice/check', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
     const schema = z.object({
+      sessionId: z.string().min(1).max(128).optional(),
       questionId: z.string().min(1).max(128),
       selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']),
+      flagged: z.boolean().optional(),
+      currentIndex: z.number().int().min(0).max(200).optional(),
+      clientSeq: z.number().int().min(1).max(10_000_000).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Permintaan pemeriksaan jawaban tidak valid.' });
       return;
     }
+    const actor = resolveQuotaActor(req, res);
     const q = publishedQuestionBank.find((item) => item.id === parsed.data.questionId);
     if (!q) {
       res.status(404).json({ error: 'Soal tidak ditemukan.' });
       return;
     }
+
+    const [cfg, tierInfo] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      resolveUserTierForQuota(req.authUser),
+    ]);
+    if (tierInfo.tier === 'FREE') {
+      const outcome = await store.consumeDailyQuotaAtomic({
+        actorKeyHash: actor.actorKeyHash,
+        actorType: actor.actorType,
+        userEmail: actor.userEmail,
+        dateKey: getWibDateKey(),
+        requestedIds: [q.id],
+        limit: cfg.dailyFreeQuestionLimit,
+      });
+      if (outcome.allowedIds.length === 0) {
+        const quota = buildQuotaStatus({
+          actorType: actor.actorType,
+          actorKeyHash: actor.actorKeyHash,
+          servedCountToday: outcome.usedCount,
+          dailyFreeLimit: cfg.dailyFreeQuestionLimit,
+          tier: tierInfo.tier,
+          subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+          anonToken: actor.anonToken,
+        });
+        res.status(403).json({
+          code: 'DAILY_QUOTA_EXHAUSTED',
+          error: `Kamu sudah menggunakan ${cfg.dailyFreeQuestionLimit} soal gratis hari ini. Lanjutkan persiapan dengan LulusAja Premium.`,
+          quota,
+        });
+        return;
+      }
+    }
+
     const opt = q.options.find((o) => o.key === parsed.data.selectedKey);
     if (!opt) {
       res.status(400).json({ error: 'Pilihan jawaban tidak valid.' });
@@ -733,6 +1309,28 @@ async function startServer() {
     }
     const earnedScore = q.category === 'TKP' ? opt.score : opt.key === q.correctKey ? 5 : 0;
     const isCorrect = q.category === 'TKP' ? earnedScore >= 4 : opt.key === q.correctKey;
+
+    if (parsed.data.sessionId) {
+      const session = await store.getPracticeSession(parsed.data.sessionId);
+      if (session && canAccessPracticeSession(req, actor, session) && session.status === 'active') {
+        const prev = session.answers[q.id];
+        await store.savePracticeAnswer(
+          session.sessionId,
+          {
+            questionId: q.id,
+            selectedKey: parsed.data.selectedKey,
+            flagged: parsed.data.flagged ?? prev?.flagged ?? false,
+            isCorrect,
+            earnedScore,
+            savedAt: new Date().toISOString(),
+            clientSeq: parsed.data.clientSeq ?? ((prev?.clientSeq ?? 0) + 1),
+          },
+          parsed.data.currentIndex
+        );
+      }
+    }
+
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
     res.json({
       questionId: q.id,
       selectedKey: parsed.data.selectedKey,
@@ -747,6 +1345,107 @@ async function startServer() {
         score: o.score,
         explanation: o.explanation,
       })),
+      quota,
+    });
+  });
+
+  app.post('/api/practice/complete', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({ sessionId: z.string().min(1).max(128) });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'ID sesi latihan tidak valid.' });
+      return;
+    }
+    const actor = resolveQuotaActor(req, res);
+    const session = await store.getPracticeSession(parsed.data.sessionId);
+    if (!session) {
+      res.status(404).json({ error: 'Sesi latihan tidak ditemukan.' });
+      return;
+    }
+    if (!canAccessPracticeSession(req, actor, session)) {
+      res.status(403).json({ error: 'Akses ditolak.' });
+      return;
+    }
+    if (session.status !== 'completed') {
+      session.status = 'completed';
+      session.completedAtMs = Date.now();
+      session.updatedAtMs = Date.now();
+      await store.savePracticeSession(session);
+    }
+    res.json({ ok: true, sessionId: session.sessionId, status: session.status });
+  });
+
+  // Single-question learning-mode grading endpoint (enforces daily free quota atomically for FREE users)
+  app.post('/api/questions/check', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({
+      questionId: z.string().min(1).max(128),
+      selectedKey: z.enum(['A', 'B', 'C', 'D', 'E']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Permintaan pemeriksaan jawaban tidak valid.' });
+      return;
+    }
+    const q = publishedQuestionBank.find((item) => item.id === parsed.data.questionId);
+    if (!q) {
+      res.status(404).json({ error: 'Soal tidak ditemukan.' });
+      return;
+    }
+    const actor = resolveQuotaActor(req, res);
+    const [cfg, tierInfo] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      resolveUserTierForQuota(req.authUser),
+    ]);
+    if (tierInfo.tier === 'FREE') {
+      const outcome = await store.consumeDailyQuotaAtomic({
+        actorKeyHash: actor.actorKeyHash,
+        actorType: actor.actorType,
+        userEmail: actor.userEmail,
+        dateKey: getWibDateKey(),
+        requestedIds: [q.id],
+        limit: cfg.dailyFreeQuestionLimit,
+      });
+      if (outcome.allowedIds.length === 0) {
+        const quota = buildQuotaStatus({
+          actorType: actor.actorType,
+          actorKeyHash: actor.actorKeyHash,
+          servedCountToday: outcome.usedCount,
+          dailyFreeLimit: cfg.dailyFreeQuestionLimit,
+          tier: tierInfo.tier,
+          subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+          anonToken: actor.anonToken,
+        });
+        res.status(403).json({
+          code: 'DAILY_QUOTA_EXHAUSTED',
+          error: `Kamu sudah menggunakan ${cfg.dailyFreeQuestionLimit} soal gratis hari ini. Lanjutkan persiapan dengan LulusAja Premium.`,
+          quota,
+        });
+        return;
+      }
+    }
+    const opt = q.options.find((o) => o.key === parsed.data.selectedKey);
+    if (!opt) {
+      res.status(400).json({ error: 'Pilihan jawaban tidak valid.' });
+      return;
+    }
+    const earnedScore = q.category === 'TKP' ? opt.score : opt.key === q.correctKey ? 5 : 0;
+    const isCorrect = q.category === 'TKP' ? earnedScore >= 4 : opt.key === q.correctKey;
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
+    res.json({
+      questionId: q.id,
+      selectedKey: parsed.data.selectedKey,
+      earnedScore,
+      isCorrect,
+      correctKey: q.correctKey ?? null,
+      detailedExplanation: q.detailedExplanation,
+      quickTip: q.quickTip,
+      underlyingConcept: q.underlyingConcept,
+      optionFeedback: q.options.map((o) => ({
+        key: o.key,
+        score: o.score,
+        explanation: o.explanation,
+      })),
+      quota,
     });
   });
 
@@ -1112,37 +1811,23 @@ async function startServer() {
       reviewer: actor,
       updatedAt: new Date().toISOString(),
     };
-    publishedItem.updatedAt = new Date().toISOString();
-    const saveRes = await store.saveQuestionItem(
-      publishedItem,
-      actor,
-      `Dipublikasikan melalui content pipeline oleh ${actor}`
-    );
-    publishedBankVersion = saveRes.catalogVersion;
     const existingIdx = publishedQuestionBank.findIndex((q) => q.id === publishedItem.id);
     if (existingIdx >= 0) {
       publishedQuestionBank[existingIdx] = publishedItem;
     } else {
       publishedQuestionBank = [publishedItem, ...publishedQuestionBank];
     }
-    await store.appendAuditLog({
-      id: `aud-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`,
-      actorUid: req.authUser?.uid || 'admin',
-      actorEmail: actor,
-      action: 'QUESTION_PUBLISHED',
-      detail: `Soal ${publishedItem.id} (${saveRes.versionId}) dipublikasikan ke katalog ${publishedBankVersion}.`,
-      createdAt: publishedItem.updatedAt,
-    });
+    publishedBankVersion = new Date().toISOString();
+    await store.savePublishedBank(publishedQuestionBank, publishedBankVersion, actor);
     await recordPipelineLog({
       jobType: 'publish',
       status: 'success',
-      summary: `Soal ${publishedItem.id} (${publishedItem.category} - ${publishedItem.subcategory}) disetujui & disimpan sebagai versi ${saveRes.versionId}.`,
+      summary: `Soal ${publishedItem.id} (${publishedItem.category} - ${publishedItem.subcategory}) disetujui & disimpan sebagai versi ${publishedBankVersion}.`,
       actor,
     });
     res.json({
       ok: true,
       bankVersion: publishedBankVersion,
-      versionId: saveRes.versionId,
       publishedCount: publishedQuestionBank.length,
       question: publishedItem,
     });
@@ -1317,7 +2002,6 @@ async function startServer() {
   });
 
   app.post('/api/exam/start', attachOptionalAuth, async (req: AuthenticatedRequest, res: Response) => {
-    await syncCatalogIfStale();
     const parsed = startExamSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Permintaan memulai ujian tidak valid.' });
@@ -1329,30 +2013,121 @@ async function startServer() {
       return;
     }
 
-    // Server-side package eligibility check (OWNER_LIFETIME bypasses payment/expiration)
-    const pkgAuth = authorizeExamPackage(pkg, req.authUser);
-    if (!pkgAuth.allowed) {
-      res.status(pkgAuth.statusCode).json({ error: pkgAuth.reason, requiredTier: 'PREMIUM' });
-      return;
-    }
+    const actor = resolveQuotaActor(req, res);
+    const [quotaCfg, tierInfo] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      resolveUserTierForQuota(req.authUser),
+    ]);
+    const isUnlimited = tierInfo.tier !== 'FREE';
 
-    const confidentialPool = selectConfidentialExamPool(publishedQuestionBank, pkg.id);
-    const countCheck = validatePackageCategoryCounts(pkg, confidentialPool);
-    if (!countCheck.valid) {
-      res.status(422).json({
-        error: countCheck.message,
-        availableByCategory: countCheck.availableByCategory,
-        shortfallByCategory: countCheck.shortfallByCategory,
+    // Strict full 110-question SKD simulation gate (Premium / Pro AI / Owner Lifetime only)
+    if (isFull110Package(pkg.id, pkg.questionCount) && !isUnlimited) {
+      res.status(403).json({
+        code: 'PREMIUM_REQUIRED',
+        error: 'Simulasi penuh 110 soal hanya tersedia untuk pengguna LulusAja Premium, Pro AI, atau Owner Lifetime.',
+        requiredTier: 'PREMIUM',
       });
       return;
     }
 
-    const rawQuestions = buildQuestionSetForPackage(
-      pkg.countsByCategory,
+    // Server-side package eligibility check (respects persisted server entitlements + OWNER_LIFETIME)
+    if (pkg.isPremium && !isUnlimited) {
+      const pkgAuth = authorizeExamPackage(pkg, req.authUser);
+      if (!pkgAuth.allowed) {
+        res.status(pkgAuth.statusCode).json({ error: pkgAuth.reason, requiredTier: 'PREMIUM' });
+        return;
+      }
+    }
+
+    const confidentialPool = selectConfidentialExamPool(publishedQuestionBank, pkg.id);
+    if (isUnlimited) {
+      const countCheck = validatePackageCategoryCounts(pkg, confidentialPool);
+      if (!countCheck.valid) {
+        res.status(422).json({
+          error: countCheck.message,
+          availableByCategory: countCheck.availableByCategory,
+          shortfallByCategory: countCheck.shortfallByCategory,
+        });
+        return;
+      }
+    }
+
+    // Cap free simulation packages to remaining daily WIB quota (max maxFreeSimQuestions, default 10)
+    const dateKey = getWibDateKey();
+    let targetCounts = { ...pkg.countsByCategory };
+    let freeSimulationCapped = false;
+    let remainingBefore = quotaCfg.dailyFreeQuestionLimit;
+
+    if (!isUnlimited) {
+      const ledgerBefore = await store.getDailyQuotaLedger(actor.actorKeyHash, dateKey);
+      const usedBefore = ledgerBefore?.questionIds.length ?? 0;
+      remainingBefore = Math.max(0, quotaCfg.dailyFreeQuestionLimit - usedBefore);
+      const maxAllowedNow = Math.min(remainingBefore, quotaCfg.maxFreeSimQuestions);
+      if (maxAllowedNow <= 0) {
+        const quota = buildQuotaStatus({
+          actorType: actor.actorType,
+          actorKeyHash: actor.actorKeyHash,
+          servedCountToday: usedBefore,
+          dailyFreeLimit: quotaCfg.dailyFreeQuestionLimit,
+          tier: tierInfo.tier,
+          subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+          anonToken: actor.anonToken,
+        });
+        res.status(403).json({
+          code: 'DAILY_QUOTA_EXHAUSTED',
+          error: `Kamu sudah menggunakan ${quotaCfg.dailyFreeQuestionLimit} soal gratis hari ini. Upgrade ke LulusAja Premium untuk latihan tanpa batas.`,
+          quota,
+        });
+        return;
+      }
+      if (pkg.questionCount > maxAllowedNow) {
+        targetCounts = capCategoryCounts(pkg.countsByCategory, maxAllowedNow);
+        freeSimulationCapped = true;
+      }
+    }
+
+    let rawQuestions = buildQuestionSetForPackage(
+      targetCounts,
       pkg.randomizeQuestions,
       confidentialPool,
       pkg.id
     );
+
+    if (!isUnlimited) {
+      const outcome = await store.consumeDailyQuotaAtomic({
+        actorKeyHash: actor.actorKeyHash,
+        actorType: actor.actorType,
+        userEmail: actor.userEmail,
+        dateKey,
+        requestedIds: rawQuestions.map((q) => q.id),
+        limit: quotaCfg.dailyFreeQuestionLimit,
+      });
+      if (outcome.allowedIds.length === 0) {
+        const quota = buildQuotaStatus({
+          actorType: actor.actorType,
+          actorKeyHash: actor.actorKeyHash,
+          servedCountToday: outcome.usedCount,
+          dailyFreeLimit: quotaCfg.dailyFreeQuestionLimit,
+          tier: tierInfo.tier,
+          subscriptionExpiresAt: tierInfo.subscriptionExpiresAt,
+          anonToken: actor.anonToken,
+        });
+        res.status(403).json({
+          code: 'DAILY_QUOTA_EXHAUSTED',
+          error: `Kamu sudah menggunakan ${quotaCfg.dailyFreeQuestionLimit} soal gratis hari ini. Upgrade ke LulusAja Premium untuk latihan tanpa batas.`,
+          quota,
+        });
+        return;
+      }
+      const allowedSet = new Set(outcome.allowedIds);
+      rawQuestions = rawQuestions.filter((q) => allowedSet.has(q.id));
+    }
+
+    if (rawQuestions.length === 0) {
+      res.status(422).json({ error: 'Bank soal aktif belum cukup untuk memulai paket simulasi ini.' });
+      return;
+    }
+
     const internalQuestions: Question[] = [];
     const publicQuestions: PublicExamQuestion[] = [];
     for (const q of rawQuestions) {
@@ -1364,16 +2139,20 @@ async function startServer() {
     const sessionId = `ses-${crypto.randomBytes(8).toString('hex')}`;
     const sessionAccessToken = crypto.randomBytes(24).toString('hex');
     const startedAtMs = Date.now();
-    const durationSeconds = pkg.durationMinutes * 60;
+    const durationSeconds = freeSimulationCapped
+      ? Math.max(300, Math.round((pkg.durationMinutes * 60 * rawQuestions.length) / Math.max(1, pkg.questionCount)))
+      : pkg.durationMinutes * 60;
     const endsAtMs = startedAtMs + durationSeconds * 1000;
-    // Always derive session owner from verified Firebase token (never trust client-sent userId)
-    const verifiedOwnerId = req.authUser?.uid || 'guest';
+    // Always derive session owner from verified Firebase token or hashed anonymous session key
+    const verifiedOwnerId = actor.ownerUserId;
 
     const session: ServerExamSession = {
       sessionId,
       sessionAccessToken,
       packageId: pkg.id,
-      packageTitle: pkg.title,
+      packageTitle: freeSimulationCapped
+        ? `${pkg.title} (${rawQuestions.length} Soal Gratis)`
+        : pkg.title,
       userId: verifiedOwnerId,
       startedAtMs,
       endsAtMs,
@@ -1388,9 +2167,12 @@ async function startServer() {
     };
 
     await store.saveExamSession(session);
+    const quota = await buildActorQuotaStatus(actor, req.authUser);
 
     res.json({
       sessionToken: sessionAccessToken,
+      freeSimulationCapped,
+      quota,
       persistence: store.getStatus(),
       session: {
         sessionId: session.sessionId,
@@ -1429,7 +2211,7 @@ async function startServer() {
       return;
     }
 
-    // Auto-submit if server clock passed deadline
+    // Auto-submit if server clock passed deadline (idempotent)
     if (!session.submitted && Date.now() >= session.endsAtMs) {
       session.submitted = true;
       session.submittedAtMs = session.endsAtMs;
@@ -1445,7 +2227,7 @@ async function startServer() {
         timeTakenSeconds: session.durationSeconds,
       });
       await store.saveExamSession(session);
-      await store.saveExamResult(session.result, session.userId);
+      await store.saveExamResult(session.result);
     }
 
     res.json({
@@ -1500,6 +2282,19 @@ async function startServer() {
       return;
     }
 
+    // Navigation-only update (persist last viewed question index)
+    if (!parsed.data.questionId) {
+      if (typeof parsed.data.currentIndex === 'number') {
+        session.currentIndex = Math.min(
+          Math.max(0, session.publicQuestions.length - 1),
+          Math.max(0, parsed.data.currentIndex)
+        );
+        await store.saveExamSession(session);
+      }
+      res.json({ ok: true, serverNowMs: Date.now(), endsAtMs: session.endsAtMs, currentIndex: session.currentIndex });
+      return;
+    }
+
     const questionExists = session.publicQuestions.some(
       (q) => q.id === parsed.data.questionId
     );
@@ -1508,44 +2303,40 @@ async function startServer() {
       return;
     }
 
-    const nowMs = Date.now();
+    const savedAtMs = parsed.data.savedAtMs ?? Date.now();
     const answerRecord: ExamAnswerRecord = {
       questionId: parsed.data.questionId,
-      selectedKey: parsed.data.selectedKey,
+      selectedKey: parsed.data.selectedKey ?? null,
       uncertain: parsed.data.uncertain,
       timeSpentSeconds: parsed.data.timeSpentSeconds,
-      savedAt: new Date(nowMs).toISOString(),
+      savedAt: new Date(savedAtMs).toISOString(),
     };
-    const saveRes = await store.saveExamAnswer(session.sessionId, answerRecord, {
+
+    const result = await store.saveExamAnswer(session.sessionId, answerRecord, {
       clientSeq: parsed.data.clientSeq,
-      savedAtMs: parsed.data.savedAtMs ?? nowMs,
+      savedAtMs,
       currentIndex: parsed.data.currentIndex,
     });
-    if (!saveRes.saved) {
-      if (saveRes.reason === 'STALE_WRITE') {
-        res.json({
-          ok: true,
-          ignoredStaleWrite: true,
-          clientSeq: saveRes.clientSeq,
-          serverNowMs: Date.now(),
-          endsAtMs: session.endsAtMs,
-        });
-        return;
-      }
-      if (saveRes.reason === 'EXPIRED') {
-        res.status(409).json({ error: 'Waktu ujian telah habis di server.', expired: true });
-        return;
-      }
-      if (saveRes.reason === 'SUBMITTED') {
-        res.status(409).json({ error: 'Ujian sudah dikumpulkan.' });
-        return;
-      }
-      res.status(404).json({ error: 'Sesi ujian tidak ditemukan.' });
+    if (!result.saved && result.reason === 'STALE_WRITE') {
+      res.json({
+        ok: true,
+        staleIgnored: true,
+        clientSeq: result.clientSeq,
+        serverNowMs: Date.now(),
+        endsAtMs: session.endsAtMs,
+      });
+      return;
+    }
+    if (!result.saved) {
+      res.status(409).json({
+        error: result.reason === 'EXPIRED' ? 'Waktu ujian telah habis di server.' : 'Ujian sudah dikumpulkan.',
+        expired: result.reason === 'EXPIRED',
+      });
       return;
     }
     res.json({
       ok: true,
-      clientSeq: saveRes.clientSeq,
+      clientSeq: result.clientSeq,
       serverNowMs: Date.now(),
       endsAtMs: session.endsAtMs,
     });
@@ -1604,7 +2395,7 @@ async function startServer() {
     }
 
     await store.saveExamSession(session);
-    await store.saveExamResult(session.result, session.userId);
+    await store.saveExamResult(session.result);
     res.json({ result: session.result, duplicateSubmission: false });
   });
 
@@ -1634,6 +2425,28 @@ async function startServer() {
       return;
     }
 
+    // Owner bypasses subscription paywall, while still respecting configurable infrastructure budget & daily limit
+    const dailyCap = entitlement.isSuperAdmin ? aiGovernanceConfig.ownerDailyLimit : 40;
+    const dateKey = todayKeyServer();
+    const quotaCheck = await store.recordAiUsage({
+      dateKey,
+      userKey: clientKey,
+      userCountDelta: 1,
+      globalBudgetUsd: aiGovernanceConfig.globalDailyBudgetUsd,
+      userDailyCap: dailyCap,
+    });
+    if (!quotaCheck.allowed) {
+      res.status(429).json({
+        error:
+          quotaCheck.reason === 'GLOBAL_BUDGET'
+            ? `Batas anggaran harian AI global ($${aiGovernanceConfig.globalDailyBudgetUsd.toFixed(2)}) telah tercapai untuk melindungi biaya infrastruktur.`
+            : entitlement.isSuperAdmin
+              ? `Batas infrastruktur AI pemilik (${dailyCap} panggilan/hari) tercapai. Anda dapat menyesuaikannya di Kontrol Owner & AI.`
+              : `Kuota AI Tutor harian Anda (${dailyCap} pertanyaan/hari) telah tercapai. Coba lagi besok.`,
+      });
+      return;
+    }
+
     const parsed = aiTutorSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Pertanyaan untuk AI Tutor tidak valid.' });
@@ -1649,14 +2462,9 @@ async function startServer() {
       return;
     }
 
-    // Owner bypasses subscription paywall, while still respecting configurable infrastructure budget & daily limit
-    const dailyCap = entitlement.isSuperAdmin ? aiGovernanceConfig.ownerDailyLimit : 40;
-    const dateKey = todayKeyServer();
-
     const { message, actionType, questionId, selectedKey, history } = parsed.data;
     const verifiedQuestion = questionId
-      ? (await store.getQuestionById(questionId)) ||
-        publishedQuestionBank.find((q) => q.id === questionId)
+      ? publishedQuestionBank.find((q) => q.id === questionId)
       : undefined;
 
     let contextBlock = '';
@@ -1715,7 +2523,7 @@ async function startServer() {
       .filter(Boolean)
       .join('\n\n');
 
-    // Request deduplication & response caching (checked before reserving budget)
+    // Request deduplication & response caching
     const cacheKey = crypto
       .createHash('sha256')
       .update(`${aiGovernanceConfig.ownerModel}|${actionType}|${questionId || ''}|${selectedKey || ''}|${message.trim().toLowerCase()}`)
@@ -1762,71 +2570,42 @@ async function startServer() {
       return;
     }
 
-    // Two-phase budget reservation before invoking Gemini
-    const estInTok = estimateTokens(systemInstruction + inputPrompt);
-    const estCost = estimateCostUsd(estInTok, aiGovernanceConfig.maxOutputTokens);
-    const reservation = await store.reserveAiBudget({
-      dateKey,
-      userKey: clientKey,
-      estimatedCostUsd: estCost,
-      globalBudgetUsd: aiGovernanceConfig.globalDailyBudgetUsd,
-      userDailyCap: dailyCap,
-    });
-    if (!reservation.allowed || !reservation.reservationId) {
-      res.status(429).json({
-        error:
-          reservation.reason === 'GLOBAL_BUDGET'
-            ? `Batas anggaran harian AI global ($${aiGovernanceConfig.globalDailyBudgetUsd.toFixed(2)}) telah tercapai untuk melindungi biaya infrastruktur.`
-            : entitlement.isSuperAdmin
-              ? `Batas infrastruktur AI pemilik (${dailyCap} panggilan/hari) tercapai. Anda dapat menyesuaikannya di Kontrol Owner & AI.`
-              : `Kuota AI Tutor harian Anda (${dailyCap} pertanyaan/hari) telah tercapai. Coba lagi besok.`,
-      });
-      return;
-    }
-    const reservationId = reservation.reservationId;
-
     activeAiRequests += 1;
     const callPromise = (async () => {
-      try {
-        const interaction = await ai.interactions.create({
-          model: aiGovernanceConfig.ownerModel,
-          input: inputPrompt,
-          system_instruction: systemInstruction,
-          generation_config: {
-            thinking_level: 'low',
-            max_output_tokens: aiGovernanceConfig.maxOutputTokens,
-          },
-          store: false,
-        });
-        const text = interaction.output_text?.trim();
-        if (!text) {
-          throw new Error('EMPTY_AI_RESPONSE');
-        }
-        const outTok = estimateTokens(text);
-        await store.settleAiBudgetReservation({
-          reservationId,
-          committed: true,
-          actualCostUsd: estimateCostUsd(estInTok, outTok),
-          inputTokensDelta: estInTok,
-          outputTokensDelta: outTok,
-        });
-        if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
-          await store.setAiCache({
-            key: cacheKey,
-            reply: text,
-            model: aiGovernanceConfig.ownerModel,
-            createdAtMs: Date.now(),
-            expiresAtMs: Date.now() + 30 * 60 * 1000,
-          });
-        }
-        return text;
-      } catch (err) {
-        await store.settleAiBudgetReservation({
-          reservationId,
-          committed: false,
-        });
-        throw err;
+      const interaction = await ai.interactions.create({
+        model: aiGovernanceConfig.ownerModel,
+        input: inputPrompt,
+        system_instruction: systemInstruction,
+        generation_config: {
+          thinking_level: 'low',
+          max_output_tokens: aiGovernanceConfig.maxOutputTokens,
+        },
+        store: false,
+      });
+      const text = interaction.output_text?.trim();
+      if (!text) {
+        throw new Error('EMPTY_AI_RESPONSE');
       }
+      const inTok = estimateTokens(systemInstruction + inputPrompt);
+      const outTok = estimateTokens(text);
+      await store.recordAiUsage({
+        dateKey,
+        userKey: clientKey,
+        callsDelta: 1,
+        inputTokensDelta: inTok,
+        outputTokensDelta: outTok,
+        costUsdDelta: estimateCostUsd(inTok, outTok),
+      });
+      if (aiGovernanceConfig.cachingEnabled && actionType !== 'similar_question') {
+        await store.setAiCache({
+          key: cacheKey,
+          reply: text,
+          model: aiGovernanceConfig.ownerModel,
+          createdAtMs: Date.now(),
+          expiresAtMs: Date.now() + 30 * 60 * 1000,
+        });
+      }
+      return text;
     })();
     aiInFlight.set(cacheKey, callPromise);
 
@@ -1911,6 +2690,702 @@ async function startServer() {
       return;
     }
     res.json({ received: true, verified: true });
+  });
+
+  // --- V5 Commercial Plans, Payment Config, Invoices & Manual Admin Verification ---
+  const defaultTryoutEvents: TryoutEventConfig[] = [
+    {
+      id: 'evt-skd-kilat-mingguan',
+      title: 'Tryout SKD Kilat Terjadwal',
+      packageId: INITIAL_EXAM_PACKAGES[0].id,
+      scheduleLabel: 'Terbuka setiap akhir pekan',
+      startsAt: '2026-12-28T00:00:00.000Z',
+      endsAt: '2027-01-31T23:59:59.000Z',
+      isActive: true,
+      isPremium: false,
+      description: 'Simulasi berwaktu dengan evaluasi otomatis dan sertifikat partisipasi LulusAja.',
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+
+  async function loadPlans(): Promise<SubscriptionPlanConfig[]> {
+    const saved = await store.getPlansConfig();
+    if (saved && saved.length > 0) return saved;
+    const defaults = createDefaultPlansConfig();
+    await store.savePlansConfig(defaults);
+    return defaults;
+  }
+
+  async function loadPaymentConfig(): Promise<PaymentSettingsConfig> {
+    const saved = await store.getPaymentConfig();
+    if (saved) return saved;
+    const defaults = createDefaultPaymentConfig();
+    await store.savePaymentConfig(defaults);
+    return defaults;
+  }
+
+  async function loadTryoutEvents(): Promise<TryoutEventConfig[]> {
+    const saved = await store.getTryoutEvents();
+    if (saved && saved.length > 0) return saved;
+    await store.saveTryoutEvents(defaultTryoutEvents);
+    return defaultTryoutEvents;
+  }
+
+  async function loadLibraryItems(): Promise<DigitalLibraryItem[]> {
+    const saved = await store.getLibraryItems();
+    if (saved && saved.length > 0) return saved;
+    await store.saveLibraryItems(INITIAL_DIGITAL_LIBRARY);
+    return INITIAL_DIGITAL_LIBRARY;
+  }
+
+  const livePaymentsAllowed = () =>
+    store.getStatus().isDurable || process.env.ALLOW_NON_DURABLE_PAYMENTS === 'true';
+
+  app.get('/api/plans', async (_req: Request, res: Response) => {
+    const plans = await loadPlans();
+    res.json({
+      plans,
+      durableStorageReady: livePaymentsAllowed(),
+      storageStatus: store.getStatus(),
+    });
+  });
+
+  const planOptionSchema = z.object({
+    durationDays: z.union([z.literal(0), z.literal(30), z.literal(90), z.literal(365)]),
+    label: z.string().min(2).max(40),
+    priceIdr: z.number().int().min(0).max(50_000_000),
+    promoPriceIdr: z.number().int().min(0).max(50_000_000).nullable().optional(),
+    active: z.boolean(),
+  });
+
+  const plansUpdateSchema = z.object({
+    plans: z.array(
+      z.object({
+        id: z.enum(['FREE', 'PREMIUM', 'PRO_AI', 'SUPER_ADMIN']),
+        name: z.string().min(2).max(60),
+        tagline: z.string().min(2).max(160),
+        description: z.string().min(2).max(400),
+        badgeText: z.string().max(40).nullable().optional(),
+        dailyAiLimit: z.number().int().min(0).max(2000),
+        dailyQuestionLimit: z.number().int().min(0).max(1000).nullable().optional(),
+        isActive: z.boolean().optional(),
+        benefits: z.array(z.string().min(2).max(200)).min(1).max(20),
+        options: z.array(planOptionSchema).min(1).max(4),
+      })
+    ).min(1).max(4),
+  });
+
+  app.post('/api/admin/plans', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = plansUpdateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Format konfigurasi paket langganan tidak valid.' });
+      return;
+    }
+    const actor = req.authUser?.email || 'SUPER_ADMIN';
+    const nowIso = new Date().toISOString();
+    const updated: SubscriptionPlanConfig[] = parsed.data.plans.map((p) => ({
+      ...p,
+      isOwnerOnly: p.id === 'SUPER_ADMIN',
+      isActive: p.isActive ?? true,
+      dailyQuestionLimit:
+        p.id === 'FREE'
+          ? (typeof p.dailyQuestionLimit === 'number' ? p.dailyQuestionLimit : DAILY_FREE_QUESTION_LIMIT_DEFAULT)
+          : null,
+      options: p.id === 'FREE' || p.id === 'SUPER_ADMIN'
+        ? [{ durationDays: 0, label: 'Permanen', priceIdr: 0, active: true }]
+        : p.options,
+      updatedAt: nowIso,
+      updatedBy: actor,
+    }));
+    await store.savePlansConfig(updated);
+
+    // Keep FREE dailyQuestionLimit synced with quota_settings
+    const freePlan = updated.find((p) => p.id === 'FREE');
+    if (freePlan && typeof freePlan.dailyQuestionLimit === 'number') {
+      const currentQuota = await getEffectiveQuotaConfig();
+      await store.saveQuotaSettings({
+        ...currentQuota,
+        dailyFreeQuestionLimit: freePlan.dailyQuestionLimit,
+        maxFreeSimQuestions: Math.min(currentQuota.maxFreeSimQuestions, freePlan.dailyQuestionLimit),
+        updatedAt: nowIso,
+        updatedBy: actor,
+      });
+    }
+
+    await store.appendCommerceAuditLog({
+      id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+      actor,
+      action: 'Perbarui Konfigurasi Paket',
+      detail: `Harga/benefit/kuota paket diperbarui (${updated.map((u) => u.id).join(', ')}). Invoice lama tetap memakai harga snapshot.`,
+      createdAt: nowIso,
+    });
+    res.json({ ok: true, plans: updated });
+  });
+
+  // Admin Quota Settings, Usage Overview, Active/Recent Exam Sessions & Verified Subscription Management
+  app.get('/api/admin/quota-settings', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const settings = await getEffectiveQuotaConfig();
+    res.json({ settings, dateKeyWib: getWibDateKey() });
+  });
+
+  app.post('/api/admin/quota-settings', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({
+      dailyFreeQuestionLimit: z.number().int().min(1).max(200),
+      maxFreeSimQuestions: z.number().int().min(1).max(200),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Pengaturan batas kuota harian tidak valid (1–200).' });
+      return;
+    }
+    const actor = req.authUser?.email || 'SUPER_ADMIN';
+    const nowIso = new Date().toISOString();
+    const saved: QuotaSettingsConfig = {
+      dailyFreeQuestionLimit: parsed.data.dailyFreeQuestionLimit,
+      maxFreeSimQuestions: Math.min(parsed.data.dailyFreeQuestionLimit, parsed.data.maxFreeSimQuestions),
+      resetTimezone: 'Asia/Jakarta',
+      updatedAt: nowIso,
+      updatedBy: actor,
+    };
+    await store.saveQuotaSettings(saved);
+
+    // Mirror dailyFreeQuestionLimit onto FREE plan card config
+    const plans = await loadPlans();
+    const nextPlans = plans.map((p) =>
+      p.id === 'FREE' ? { ...p, dailyQuestionLimit: saved.dailyFreeQuestionLimit, updatedAt: nowIso, updatedBy: actor } : p
+    );
+    await store.savePlansConfig(nextPlans);
+
+    await store.appendCommerceAuditLog({
+      id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+      actor,
+      action: 'Perbarui Kuota Harian Gratis',
+      detail: `Batas harian: ${saved.dailyFreeQuestionLimit} soal/hari (maks simulasi gratis: ${saved.maxFreeSimQuestions}).`,
+      createdAt: nowIso,
+    });
+    res.json({ ok: true, settings: saved });
+  });
+
+  app.get('/api/admin/quota-usage', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const dateKey = String(req.query.dateKey || getWibDateKey()).trim();
+    const [cfg, ledgers] = await Promise.all([
+      getEffectiveQuotaConfig(),
+      store.listDailyQuotaLedgers(dateKey, 200),
+    ]);
+    const rows: DailyQuotaUsageAdminRow[] = ledgers.map((l) => ({
+      actorKeyHash: l.actorKeyHash,
+      actorType: l.actorType,
+      userEmail: l.userEmail,
+      dateKey: l.dateKey,
+      usedCount: l.questionIds.length,
+      limit: cfg.dailyFreeQuestionLimit,
+      updatedAt: l.updatedAt,
+    }));
+    const exhaustedCount = rows.filter((r) => r.usedCount >= cfg.dailyFreeQuestionLimit).length;
+    const totalServed = rows.reduce((sum, r) => sum + r.usedCount, 0);
+    res.json({
+      dateKey,
+      dailyLimit: cfg.dailyFreeQuestionLimit,
+      totalActors: rows.length,
+      exhaustedCount,
+      totalServed,
+      rows,
+    });
+  });
+
+  app.get('/api/admin/sessions', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const nowMs = Date.now();
+    const [examSessions, practiceSessions] = await Promise.all([
+      store.listRecentExamSessions(60),
+      store.listRecentPracticeSessions(60),
+    ]);
+    const rows: RecentExamSessionAdminRow[] = [];
+    for (const s of examSessions) {
+      const answeredCount = Object.values(s.answers || {}).filter((a) => Boolean(a.selectedKey)).length;
+      const status: 'active' | 'submitted' | 'expired' = s.submitted
+        ? 'submitted'
+        : nowMs >= s.endsAtMs
+          ? 'expired'
+          : 'active';
+      rows.push({
+        sessionId: s.sessionId,
+        sessionKind: 'cat',
+        userId: s.userId,
+        actorLabel: s.userId.startsWith('guest:') ? `Tamu (${s.userId.slice(6, 14)})` : s.userId.slice(0, 12),
+        packageTitle: s.packageTitle,
+        answeredCount,
+        totalQuestions: s.publicQuestions.length,
+        status,
+        startedAt: new Date(s.startedAtMs).toISOString(),
+        updatedAt: new Date(s.submittedAtMs ?? s.startedAtMs).toISOString(),
+        endsAt: new Date(s.endsAtMs).toISOString(),
+      });
+    }
+    for (const p of practiceSessions) {
+      const answeredCount = Object.values(p.answers || {}).filter((a) => Boolean(a.selectedKey)).length;
+      rows.push({
+        sessionId: p.sessionId,
+        sessionKind: p.mode,
+        userId: p.userId,
+        actorLabel: p.actorLabel,
+        packageTitle: p.title,
+        answeredCount,
+        totalQuestions: p.questionIds.length,
+        status: p.status === 'completed' ? 'submitted' : 'active',
+        startedAt: new Date(p.startedAtMs).toISOString(),
+        updatedAt: new Date(p.updatedAtMs).toISOString(),
+        endsAt: null,
+      });
+    }
+    rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    res.json({ rows: rows.slice(0, 100), serverNowMs: nowMs });
+  });
+
+  app.get('/api/admin/subscriptions', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const entitlements = await store.listAllUserEntitlements();
+    res.json({
+      entitlements,
+      protectedOwnerEmail: 'safrizalalal1998@gmail.com',
+    });
+  });
+
+  app.post('/api/admin/subscriptions', requireSuperAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({
+      userId: z.string().min(2).max(128),
+      userEmail: z.string().email().max(160),
+      tier: z.enum(['FREE', 'PREMIUM', 'PRO_AI']),
+      durationDays: z.number().int().min(0).max(3650).default(30),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Data aktivasi langganan pengguna tidak valid.' });
+      return;
+    }
+    const targetEmail = parsed.data.userEmail.trim().toLowerCase();
+    if (targetEmail === 'safrizalalal1998@gmail.com') {
+      res.status(403).json({
+        error: 'Status Owner Lifetime (safrizalalal1998@gmail.com) dilindungi secara permanen dan tidak dapat diubah.',
+      });
+      return;
+    }
+    const now = new Date();
+    const actor = req.authUser?.email || 'SUPER_ADMIN';
+    const expiresAt =
+      parsed.data.tier === 'FREE' || parsed.data.durationDays === 0
+        ? now.toISOString()
+        : new Date(now.getTime() + parsed.data.durationDays * 24 * 60 * 60 * 1000).toISOString();
+
+    const safeDuration: 30 | 90 | 365 =
+      parsed.data.durationDays >= 365 ? 365 : parsed.data.durationDays >= 90 ? 90 : 30;
+    const manualInvId = `manual-admin-${Date.now()}`;
+    const record: UserSubscriptionEntitlement = {
+      userId: parsed.data.userId.trim(),
+      tier: parsed.data.tier === 'PRO_AI' ? 'PRO_AI' : 'PREMIUM',
+      invoiceId: manualInvId,
+      invoiceNumber: `MANUAL-${Date.now()}`,
+      startsAt: now.toISOString(),
+      expiresAt,
+      lockedAmountIdr: 0,
+      durationDays: safeDuration,
+      status: parsed.data.tier === 'FREE' ? 'expired' : 'active',
+      updatedAt: now.toISOString(),
+    };
+    await store.saveUserEntitlement(record);
+    await store.appendCommerceAuditLog({
+      id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+      actor,
+      action: `Aktivasi Langganan Manual: ${parsed.data.tier}`,
+      detail: `${targetEmail} (${parsed.data.userId}) — ${parsed.data.durationDays} hari (berakhir ${expiresAt})`,
+      createdAt: now.toISOString(),
+    });
+    res.json({ ok: true, entitlement: record });
+  });
+
+  app.get('/api/payments/config', async (_req: Request, res: Response) => {
+    const config = await loadPaymentConfig();
+    res.json({
+      config: {
+        ...config,
+        bankAccounts: config.bankAccounts.filter((b) => b.enabled),
+      },
+      readiness: {
+        qris: isPaymentMethodReady(config, 'qris'),
+        bank_transfer: isPaymentMethodReady(config, 'bank_transfer'),
+      },
+      durableStorageReady: livePaymentsAllowed(),
+      storageBlocker: store.getStatus().storageBlocker,
+    });
+  });
+
+  app.get('/api/admin/payments/config', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const config = await loadPaymentConfig();
+    res.json({
+      config,
+      durableStorageReady: livePaymentsAllowed(),
+      storageStatus: store.getStatus(),
+    });
+  });
+
+  const paymentConfigSchema = z.object({
+    merchantName: z.string().min(2).max(80),
+    qrisEnabled: z.boolean(),
+    qrisImageUrl: z.string().max(3_000_000).nullable(),
+    qrisNote: z.string().max(400),
+    bankTransferEnabled: z.boolean(),
+    bankAccounts: z.array(
+      z.object({
+        id: z.string().min(1).max(60),
+        bankName: z.string().min(2).max(60),
+        accountNumber: z.string().min(4).max(40),
+        accountHolder: z.string().min(2).max(80),
+        enabled: z.boolean(),
+      })
+    ).max(10),
+    invoiceExpiryHours: z.number().int().min(1).max(168),
+  });
+
+  app.post(
+    '/api/admin/payments/config',
+    requireSuperAdmin,
+    express.json({ limit: '4mb' }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const parsed = paymentConfigSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Konfigurasi metode pembayaran tidak valid.' });
+        return;
+      }
+      const d = parsed.data;
+      if (d.qrisImageUrl) {
+        const trimmed = d.qrisImageUrl.trim();
+        const isSafeHttps = /^https:\/\/[^\s]+$/i.test(trimmed);
+        const isSafeDataImg = /^data:image\/(png|jpeg|jpg|webp);base64,[a-zA-Z0-9+/=]+$/.test(trimmed);
+        if (!isSafeHttps && !isSafeDataImg) {
+          res.status(400).json({
+            error: 'Gambar QRIS harus berupa URL HTTPS valid atau unggahan gambar PNG/JPG/WebP asli.',
+          });
+          return;
+        }
+      }
+      const actor = req.authUser?.email || 'SUPER_ADMIN';
+      const nowIso = new Date().toISOString();
+      const saved: PaymentSettingsConfig = {
+        ...d,
+        updatedAt: nowIso,
+        updatedBy: actor,
+      };
+      await store.savePaymentConfig(saved);
+      await store.appendCommerceAuditLog({
+        id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        actor,
+        action: 'Perbarui Konfigurasi Pembayaran',
+        detail: `Merchant "${saved.merchantName}", QRIS=${saved.qrisEnabled ? 'aktif' : 'nonaktif'}, Transfer=${saved.bankTransferEnabled ? 'aktif' : 'nonaktif'}.`,
+        createdAt: nowIso,
+      });
+      res.json({ ok: true, config: saved });
+    }
+  );
+
+  const createInvoiceSchema = z.object({
+    planId: z.enum(['PREMIUM', 'PRO_AI']),
+    durationDays: z.union([z.literal(30), z.literal(90), z.literal(365)]),
+    paymentMethod: z.enum(['qris', 'bank_transfer']),
+    userName: z.string().min(1).max(80).optional(),
+  });
+
+  app.post('/api/invoices', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    if (user.isSuperAdmin) {
+      res.status(400).json({
+        error: 'Akun Owner Lifetime sudah memiliki akses penuh permanen (Rp0) dan tidak memerlukan checkout.',
+      });
+      return;
+    }
+    if (!livePaymentsAllowed()) {
+      res.status(503).json({
+        error:
+          'Penerimaan pembayaran langsung sementara dinonaktifkan karena penyimpanan server persisten (Firestore Admin) belum aktif pada Starter Tier. Hubungi administrator setelah billing/IAM diaktifkan.',
+        blocker: store.getStatus().storageBlocker,
+      });
+      return;
+    }
+    const parsed = createInvoiceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Permintaan pembuatan invoice tidak valid.' });
+      return;
+    }
+    const [plans, paymentConfig] = await Promise.all([loadPlans(), loadPaymentConfig()]);
+    const methodCheck = isPaymentMethodReady(paymentConfig, parsed.data.paymentMethod);
+    if (!methodCheck.ready) {
+      res.status(503).json({ error: methodCheck.reason || 'Metode pembayaran belum tersedia.' });
+      return;
+    }
+    const pricing = computeEffectivePlanPrice(plans, parsed.data.planId, parsed.data.durationDays);
+    if (!pricing) {
+      res.status(404).json({ error: 'Paket atau durasi langganan tidak ditemukan / sedang tidak aktif.' });
+      return;
+    }
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + paymentConfig.invoiceExpiryHours * 60 * 60 * 1000);
+    const id = `inv-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+    const invoice: InvoiceRecord = {
+      id,
+      invoiceNumber: generateInvoiceNumber(now, crypto.randomBytes(3).toString('hex')),
+      userId: user.uid,
+      userEmail: user.email || '',
+      userName: parsed.data.userName?.trim() || user.email?.split('@')[0] || 'Peserta LulusAja',
+      planId: parsed.data.planId,
+      planNameSnapshot: pricing.plan.name,
+      durationDaysSnapshot: parsed.data.durationDays,
+      amountIdr: pricing.amountIdr,
+      originalAmountIdr: pricing.originalAmountIdr,
+      discountAppliedIdr: pricing.discountAppliedIdr,
+      paymentMethod: parsed.data.paymentMethod,
+      merchantNameSnapshot: paymentConfig.merchantName,
+      status: 'Pending Payment',
+      createdAt: now.toISOString(),
+      expiresAt: expiresAt.toISOString(),
+      updatedAt: now.toISOString(),
+    };
+    await store.saveInvoice(invoice);
+    await store.appendCommerceAuditLog({
+      id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+      actor: user.email || user.uid,
+      action: 'Buat Invoice',
+      detail: `${invoice.invoiceNumber} — ${invoice.planNameSnapshot} ${invoice.durationDaysSnapshot} hari (${invoice.amountIdr} IDR)`,
+      createdAt: now.toISOString(),
+    });
+    res.status(201).json({ invoice });
+  });
+
+  app.get('/api/invoices/mine', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.authUser!;
+    const invoices = await store.listInvoices(user.uid);
+    const entitlement = await store.getUserEntitlement(user.uid);
+    res.json({ invoices, entitlement });
+  });
+
+  const proofSchema = z.object({
+    fileName: z.string().min(1).max(160),
+    mimeType: z.string().min(3).max(60),
+    sizeBytes: z.number().int().min(1).max(2 * 1024 * 1024),
+    dataUrl: z.string().min(20).max(3_000_000),
+    merchantTransactionRef: z.string().max(100).optional(),
+  });
+
+  app.post(
+    '/api/invoices/:id/proof',
+    requireAuth,
+    express.json({ limit: '4mb' }),
+    async (req: AuthenticatedRequest, res: Response) => {
+      const user = req.authUser!;
+      const inv = await store.getInvoice(req.params.id);
+      if (!inv || (inv.userId !== user.uid && !user.isAdmin)) {
+        res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+        return;
+      }
+      if (inv.status !== 'Pending Payment' && inv.status !== 'Rejected') {
+        res.status(409).json({
+          error: `Bukti pembayaran tidak dapat diunggah untuk invoice berstatus "${inv.status}".`,
+        });
+        return;
+      }
+      const parsed = proofSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Data bukti pembayaran tidak valid atau melebihi batas 2 MB.' });
+        return;
+      }
+      const fileCheck = validatePaymentProofUpload(parsed.data);
+      if (!fileCheck.valid) {
+        res.status(400).json({ error: fileCheck.error });
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const updated: InvoiceRecord = {
+        ...inv,
+        status: 'Awaiting Verification',
+        merchantTransactionRef: parsed.data.merchantTransactionRef?.trim() || inv.merchantTransactionRef,
+        proof: {
+          fileName: parsed.data.fileName.replace(/[^\w.\- ]/g, '_'),
+          mimeType: parsed.data.mimeType.toLowerCase(),
+          sizeBytes: parsed.data.sizeBytes,
+          dataUrl: parsed.data.dataUrl,
+          uploadedAt: nowIso,
+        },
+        updatedAt: nowIso,
+      };
+      await store.saveInvoice(updated);
+      await store.appendCommerceAuditLog({
+        id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+        actor: user.email || user.uid,
+        action: 'Unggah Bukti Pembayaran',
+        detail: `${updated.invoiceNumber} — status menjadi Awaiting Verification`,
+        createdAt: nowIso,
+      });
+      res.json({ invoice: updated });
+    }
+  );
+
+  app.get('/api/admin/invoices', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const [invoices, auditLogs] = await Promise.all([
+      store.listInvoices(),
+      store.listCommerceAuditLogs(50),
+    ]);
+    res.json({
+      invoices,
+      auditLogs,
+      durableStorageReady: livePaymentsAllowed(),
+      storageStatus: store.getStatus(),
+    });
+  });
+
+  const verifyInvoiceSchema = z.object({
+    targetStatus: z.enum(['Approved', 'Rejected', 'Cancelled', 'Refunded', 'Expired']),
+    merchantTransactionRef: z.string().max(100).optional(),
+    adminNote: z.string().max(400).optional(),
+  });
+
+  app.post('/api/admin/invoices/:id/verify', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const parsed = verifyInvoiceSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Permintaan verifikasi invoice tidak valid.' });
+      return;
+    }
+    const existing = await store.getInvoice(req.params.id);
+    if (!existing) {
+      res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+      return;
+    }
+    const allInvoices = await store.listInvoices();
+    const actor = req.authUser?.email || req.authUser?.uid || 'Administrator';
+    const transition = evaluateInvoiceTransition({
+      invoice: existing,
+      targetStatus: parsed.data.targetStatus,
+      existingInvoices: allInvoices,
+      merchantTransactionRef: parsed.data.merchantTransactionRef,
+      adminNote: parsed.data.adminNote,
+      actor,
+    });
+    if (!transition.ok || !transition.updatedInvoice) {
+      res.status(409).json({ error: transition.error || 'Transisi status invoice ditolak.' });
+      return;
+    }
+    await store.saveInvoice(transition.updatedInvoice);
+    if (transition.entitlement) {
+      await store.saveUserEntitlement(transition.entitlement);
+    }
+    await store.appendCommerceAuditLog({
+      id: `caud-${Date.now()}-${crypto.randomInt(100, 999)}`,
+      actor,
+      action: `Verifikasi Invoice: ${parsed.data.targetStatus}`,
+      detail: `${existing.invoiceNumber} (${existing.planNameSnapshot} ${existing.durationDaysSnapshot}h, ${existing.amountIdr} IDR)${parsed.data.merchantTransactionRef ? ` · Ref: ${parsed.data.merchantTransactionRef}` : ''}`,
+      createdAt: new Date().toISOString(),
+    });
+    res.json({
+      ok: true,
+      invoice: transition.updatedInvoice,
+      entitlement: transition.entitlement || null,
+    });
+  });
+
+  app.get('/api/admin/invoices/export', requireAdmin, async (_req: AuthenticatedRequest, res: Response) => {
+    const invoices = await store.listInvoices();
+    const csv = exportInvoicesToCsv(invoices);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="lulusaja-transaksi.csv"');
+    res.send(csv);
+  });
+
+  // Tryout Events & Digital Library endpoints
+  app.get('/api/tryout-events', async (_req: Request, res: Response) => {
+    const events = await loadTryoutEvents();
+    res.json({ events });
+  });
+
+  app.post('/api/admin/tryout-events', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({
+      events: z.array(
+        z.object({
+          id: z.string().min(1).max(80),
+          title: z.string().min(3).max(120),
+          packageId: z.string().min(1).max(80),
+          scheduleLabel: z.string().min(2).max(120),
+          startsAt: z.string().min(8).max(40),
+          endsAt: z.string().min(8).max(40),
+          isActive: z.boolean(),
+          isPremium: z.boolean(),
+          description: z.string().max(400),
+        })
+      ).max(30),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Konfigurasi jadwal tryout tidak valid.' });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const events = parsed.data.events.map((ev) => ({ ...ev, updatedAt: nowIso }));
+    await store.saveTryoutEvents(events);
+    res.json({ ok: true, events });
+  });
+
+  app.get('/api/library', async (_req: Request, res: Response) => {
+    const items = await loadLibraryItems();
+    res.json({ items });
+  });
+
+  app.post('/api/admin/library', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const schema = z.object({
+      id: z.string().min(1).max(80).optional(),
+      title: z.string().min(3).max(140),
+      category: z.enum([
+        'Panduan Persiapan',
+        'Ringkasan TWK',
+        'Rumus TIU',
+        'Strategi TKP',
+        'Checklist Belajar',
+        'Manajemen Waktu',
+        'Lembar Kerja',
+        'Dokumen Resmi',
+      ]),
+      summary: z.string().min(5).max(400),
+      content: z.string().min(10).max(20000),
+      estimatedReadMinutes: z.number().int().min(1).max(120).default(5),
+      officialUrl: z.string().url().optional().or(z.literal('')),
+      isPremium: z.boolean().default(false),
+      downloadable: z.boolean().default(true),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Data pustaka digital tidak valid.' });
+      return;
+    }
+    const items = await loadLibraryItems();
+    const nowDate = new Date().toISOString().slice(0, 10);
+    const officialUrl = parsed.data.officialUrl?.trim() || undefined;
+    if (officialUrl && !/^https:\/\//i.test(officialUrl)) {
+      res.status(400).json({ error: 'URL resmi harus menggunakan protokol HTTPS.' });
+      return;
+    }
+    const newItem: DigitalLibraryItem = {
+      id: parsed.data.id || `lib-${Date.now()}`,
+      title: parsed.data.title,
+      category: parsed.data.category,
+      summary: parsed.data.summary,
+      content: parsed.data.content,
+      estimatedReadMinutes: parsed.data.estimatedReadMinutes,
+      officialUrl,
+      isPremium: parsed.data.isPremium,
+      downloadable: parsed.data.downloadable,
+      updatedAt: nowDate,
+    };
+    const next = [newItem, ...items.filter((x) => x.id !== newItem.id)];
+    await store.saveLibraryItems(next);
+    res.json({ ok: true, item: newItem, items: next });
+  });
+
+  // Mount LulusAja Intelligence Test routes (normalized 80-item cognitive assessment)
+  registerIntelligenceTestRoutes(app, {
+    getStore: () => store,
   });
 
   if (!isProduction) {

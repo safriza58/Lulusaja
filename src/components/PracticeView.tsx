@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   Bot,
@@ -17,25 +17,46 @@ import type {
   PracticeAttempt,
   Question,
 } from '../types';
+import {
+  authorizedFetch,
+  getExamSessionToken,
+  saveExamSessionToken,
+} from '../lib/apiClient';
+import type { QuotaStatusDTO } from '../lib/quota';
+import {
+  clearPendingMutation,
+  enqueuePendingMutation,
+  flushPendingQueue,
+  nextClientSeq,
+  readPendingQueue,
+  type SyncVisualState,
+} from '../lib/sessionSync';
 import { MathFormula } from './MathFormula';
 import { QuestionDiagram } from './QuestionDiagram';
+import { SaveStatusBadge } from './SaveStatusBadge';
 
 interface PracticeViewProps {
   questions: Question[];
   bookmarkedIds: string[];
   attempts?: PracticeAttempt[];
   mistakeIds?: string[];
+  quota?: QuotaStatusDTO | null;
+  resumeSessionId?: string | null;
+  onClearResumeSession?: () => void;
+  onQuotaExhausted?: (quota: QuotaStatusDTO | null) => void;
+  onQuotaUpdated?: (quota: QuotaStatusDTO) => void;
+  onSessionChanged?: () => void;
   onToggleBookmark: (id: string) => void;
   onRecordAttempt: (question: Question, selectedKey: OptionKey, earnedScore: number, isCorrect: boolean) => void;
   onAskAiTutor: (question: Question, selectedKey?: OptionKey) => void;
-  onReportQuestion: (
-    questionId: string,
-    reason: string
-  ) => Promise<{ ok: boolean; error?: string }> | { ok: boolean; error?: string } | void;
+  onReportQuestion: (questionId: string, reason: string) => void;
+  onOpenMaterials?: () => void;
   initialCategory?: 'ALL' | ExamCategory;
   initialQuestionId?: string;
   initialPreset?: PracticePreset;
 }
+
+const ACTIVE_PRACTICE_SESSION_KEY = 'lulusaja_active_practice_session_id';
 
 export type PracticePreset =
   | 'all'
@@ -65,10 +86,17 @@ export function PracticeView({
   bookmarkedIds,
   attempts = [],
   mistakeIds = [],
+  quota,
+  resumeSessionId,
+  onClearResumeSession,
+  onQuotaExhausted,
+  onQuotaUpdated,
+  onSessionChanged,
   onToggleBookmark,
   onRecordAttempt,
   onAskAiTutor,
   onReportQuestion,
+  onOpenMaterials,
   initialCategory = 'ALL',
   initialQuestionId,
   initialPreset = 'all',
@@ -86,11 +114,108 @@ export function PracticeView({
     return 0;
   });
   const [selectedMap, setSelectedMap] = useState<Record<string, OptionKey>>({});
+  const [flaggedMap, setFlaggedMap] = useState<Record<string, boolean>>({});
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
+    localStorage.getItem(ACTIVE_PRACTICE_SESSION_KEY)
+  );
+  const [saveStatus, setSaveStatus] = useState<SyncVisualState>('idle');
+  const [checkingAnswer, setCheckingAnswer] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
-  const [reportSubmitting, setReportSubmitting] = useState(false);
-  const [reportError, setReportError] = useState('');
+
+  // Restore saved practice session on mount or explicit Dashboard resume
+  useEffect(() => {
+    const targetId = resumeSessionId || localStorage.getItem(ACTIVE_PRACTICE_SESSION_KEY);
+    if (!targetId) return;
+    let mounted = true;
+    (async () => {
+      try {
+        const token = getExamSessionToken(targetId);
+        const res = await authorizedFetch(`/api/practice/session/${encodeURIComponent(targetId)}`, {}, token);
+        if (!res.ok) {
+          if (res.status === 404 || res.status === 403) {
+            localStorage.removeItem(ACTIVE_PRACTICE_SESSION_KEY);
+            if (mounted) setActiveSessionId(null);
+          }
+          return;
+        }
+        const data = await res.json();
+        if (!mounted || !data.session) return;
+        const s = data.session as {
+          sessionId: string;
+          currentIndex: number;
+          status: string;
+          answers: Record<string, { selectedKey: OptionKey | null; flagged: boolean }>;
+        };
+        if (s.status !== 'active') {
+          localStorage.removeItem(ACTIVE_PRACTICE_SESSION_KEY);
+          setActiveSessionId(null);
+          return;
+        }
+        setActiveSessionId(s.sessionId);
+        localStorage.setItem(ACTIVE_PRACTICE_SESSION_KEY, s.sessionId);
+        const restoredSelected: Record<string, OptionKey> = {};
+        const restoredFlagged: Record<string, boolean> = {};
+        for (const [qid, rec] of Object.entries(s.answers || {})) {
+          if (rec.selectedKey) restoredSelected[qid] = rec.selectedKey;
+          if (rec.flagged) restoredFlagged[qid] = true;
+        }
+        setSelectedMap((prev) => ({ ...restoredSelected, ...prev }));
+        setFlaggedMap((prev) => ({ ...restoredFlagged, ...prev }));
+        if (typeof s.currentIndex === 'number' && !initialQuestionId) {
+          setCurrentIndex(s.currentIndex);
+        }
+        if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+        setSaveStatus(readPendingQueue(`practice:${s.sessionId}`).length > 0 ? 'offline' : 'saved');
+      } catch {
+        // Offline — retain existing local state & queue
+      } finally {
+        if (resumeSessionId) onClearResumeSession?.();
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resumeSessionId]);
+
+  const sendPracticeSave = useCallback(async (sessionId: string, payload: Record<string, unknown>) => {
+    const token = getExamSessionToken(sessionId);
+    const res = await authorizedFetch(
+      '/api/practice/save',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+    return res.ok;
+  }, []);
+
+  // Retry queued offline saves on reconnect or interval
+  useEffect(() => {
+    if (!activeSessionId) return;
+    const tryFlush = async () => {
+      const pending = readPendingQueue(`practice:${activeSessionId}`);
+      if (pending.length === 0) return;
+      if (!navigator.onLine) {
+        setSaveStatus('offline');
+        return;
+      }
+      setSaveStatus('saving');
+      const outcome = await flushPendingQueue(`practice:${activeSessionId}`, async (item) => {
+        const ok = await sendPracticeSave(activeSessionId, item.payload);
+        return { ok };
+      });
+      setSaveStatus(outcome.remaining > 0 ? 'offline' : 'saved');
+    };
+    window.addEventListener('online', tryFlush);
+    document.addEventListener('visibilitychange', tryFlush);
+    const interval = window.setInterval(tryFlush, 8000);
+    return () => {
+      window.removeEventListener('online', tryFlush);
+      document.removeEventListener('visibilitychange', tryFlush);
+      window.clearInterval(interval);
+    };
+  }, [activeSessionId, sendPracticeSave]);
 
   const attemptedIds = useMemo(() => new Set(attempts.map((a) => a.questionId)), [attempts]);
 
@@ -155,13 +280,172 @@ export function PracticeView({
     setCurrentIndex(0);
   }
 
-  function handleSelectOption(key: OptionKey) {
-    if (!current || selectedMap[current.id]) return;
-    setSelectedMap((prev) => ({ ...prev, [current.id]: key }));
-    const opt = current.options.find((o) => o.key === key);
-    const earned = opt ? opt.score : 0;
-    const correctFlag = isTkp ? earned >= 4 : key === current.correctKey;
-    onRecordAttempt(current, key, earned, correctFlag);
+  async function ensurePracticeSession(): Promise<string | null> {
+    if (activeSessionId) return activeSessionId;
+    try {
+      const ids = filtered.slice(0, Math.min(10, filtered.length)).map((q) => q.id);
+      const res = await authorizedFetch('/api/practice/start', {
+        method: 'POST',
+        body: JSON.stringify({
+          mode: 'practice',
+          category: categoryFilter,
+          title: categoryFilter === 'ALL' ? 'Latihan Soal Campuran SKD' : `Latihan Soal ${categoryFilter}`,
+          questionIds: ids,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 403 && data.code === 'DAILY_QUOTA_EXHAUSTED') {
+        if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+        onQuotaExhausted?.((data.quota as QuotaStatusDTO) ?? quota ?? null);
+        return null;
+      }
+      if (!res.ok || !data.session?.sessionId) return null;
+      const newId = String(data.session.sessionId);
+      if (data.sessionToken) saveExamSessionToken(newId, String(data.sessionToken));
+      localStorage.setItem(ACTIVE_PRACTICE_SESSION_KEY, newId);
+      setActiveSessionId(newId);
+      if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+      onSessionChanged?.();
+      return newId;
+    } catch {
+      return null;
+    }
+  }
+
+  async function handleSelectOption(key: OptionKey) {
+    if (!current || selectedMap[current.id] || checkingAnswer) return;
+    setCheckingAnswer(true);
+    setSaveStatus('saving');
+
+    try {
+      let sid = activeSessionId;
+      if (!sid && navigator.onLine) {
+        sid = await ensurePracticeSession();
+        // If quota exhausted while trying to create session, abort before revealing answer
+        if (!sid && quota && !quota.isUnlimited && quota.isExhausted) {
+          setSaveStatus('idle');
+          return;
+        }
+      }
+
+      if (navigator.onLine) {
+        const clientSeq = nextClientSeq(`practice:${sid || 'local'}`);
+        const token = sid ? getExamSessionToken(sid) : undefined;
+        const res = await authorizedFetch(
+          '/api/practice/check',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              sessionId: sid || undefined,
+              questionId: current.id,
+              selectedKey: key,
+              flagged: Boolean(flaggedMap[current.id]),
+              currentIndex: safeIndex,
+              clientSeq,
+            }),
+          },
+          token
+        );
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403 && data.code === 'DAILY_QUOTA_EXHAUSTED') {
+          if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+          onQuotaExhausted?.((data.quota as QuotaStatusDTO) ?? quota ?? null);
+          setSaveStatus('idle');
+          return;
+        }
+        if (res.ok) {
+          setSelectedMap((prev) => ({ ...prev, [current.id]: key }));
+          if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+          setSaveStatus('saved');
+          onRecordAttempt(
+            current,
+            key,
+            Number(data.earnedScore ?? 0),
+            Boolean(data.isCorrect)
+          );
+          onSessionChanged?.();
+          return;
+        }
+      }
+
+      // Offline fallback: record locally & queue for server sync when back online
+      setSelectedMap((prev) => ({ ...prev, [current.id]: key }));
+      const opt = current.options.find((o) => o.key === key);
+      const earned = opt ? opt.score : 0;
+      const correctFlag = isTkp ? earned >= 4 : key === current.correctKey;
+      if (sid) {
+        const sessionKey = `practice:${sid}`;
+        const clientSeq = nextClientSeq(sessionKey);
+        enqueuePendingMutation({
+          id: `ans:${current.id}`,
+          sessionKey,
+          endpoint: '/api/practice/save',
+          clientSeq,
+          payload: {
+            sessionId: sid,
+            questionId: current.id,
+            selectedKey: key,
+            flagged: Boolean(flaggedMap[current.id]),
+            currentIndex: safeIndex,
+            clientSeq,
+          },
+          queuedAtMs: Date.now(),
+        });
+      }
+      setSaveStatus('offline');
+      onRecordAttempt(current, key, earned, correctFlag);
+    } finally {
+      setCheckingAnswer(false);
+    }
+  }
+
+  async function handleToggleFlag() {
+    if (!current) return;
+    const nextVal = !flaggedMap[current.id];
+    setFlaggedMap((prev) => ({ ...prev, [current.id]: nextVal }));
+    const sid = activeSessionId;
+    if (!sid) return;
+    const sessionKey = `practice:${sid}`;
+    const clientSeq = nextClientSeq(sessionKey);
+    const payload = {
+      sessionId: sid,
+      questionId: current.id,
+      selectedKey: selectedMap[current.id] ?? null,
+      flagged: nextVal,
+      currentIndex: safeIndex,
+      clientSeq,
+    };
+    const mutationId = `ans:${current.id}`;
+    if (!navigator.onLine) {
+      enqueuePendingMutation({
+        id: mutationId,
+        sessionKey,
+        endpoint: '/api/practice/save',
+        clientSeq,
+        payload,
+        queuedAtMs: Date.now(),
+      });
+      setSaveStatus('offline');
+      return;
+    }
+    setSaveStatus('saving');
+    const ok = await sendPracticeSave(sid, payload).catch(() => false);
+    if (ok) {
+      clearPendingMutation(sessionKey, mutationId, clientSeq);
+      setSaveStatus('saved');
+    } else {
+      setSaveStatus('offline');
+    }
+  }
+
+  function handleNavigateIndex(nextIdx: number) {
+    const bounded = Math.max(0, Math.min(Math.max(0, filtered.length - 1), nextIdx));
+    setCurrentIndex(bounded);
+    if (activeSessionId && navigator.onLine) {
+      sendPracticeSave(activeSessionId, { sessionId: activeSessionId, currentIndex: bounded }).catch(() => {
+        // Non-blocking
+      });
+    }
   }
 
   function handleRetryQuestion() {
@@ -185,29 +469,16 @@ export function PracticeView({
     }
   }
 
-  async function handleSubmitReport(e: React.FormEvent) {
+  function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
-    if (!current || reportReason.trim().length < 5 || reportSubmitting) return;
-    setReportSubmitting(true);
-    setReportError('');
-    setReportSuccess(false);
-    try {
-      const outcome = await onReportQuestion(current.id, reportReason.trim());
-      if (outcome && outcome.ok === false) {
-        setReportError(outcome.error || 'Laporan gagal disimpan ke server. Silakan coba lagi.');
-        return;
-      }
-      setReportReason('');
-      setReportSuccess(true);
-      setTimeout(() => {
-        setReportOpen(false);
-        setReportSuccess(false);
-      }, 1400);
-    } catch (err) {
-      setReportError(err instanceof Error ? err.message : 'Laporan gagal disimpan ke server.');
-    } finally {
-      setReportSubmitting(false);
-    }
+    if (!current || reportReason.trim().length < 5) return;
+    onReportQuestion(current.id, reportReason.trim());
+    setReportReason('');
+    setReportSuccess(true);
+    setTimeout(() => {
+      setReportOpen(false);
+      setReportSuccess(false);
+    }, 1200);
   }
 
   return (
@@ -222,7 +493,13 @@ export function PracticeView({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
+          {quota && !quota.isUnlimited && (
+            <span className="text-[12px] font-semibold text-[#5145B8] dark:text-[#A99CFF] tabular-nums whitespace-nowrap">
+              Sisa hari ini: {quota.remaining ?? 0}/{quota.limit ?? 10} soal
+            </span>
+          )}
+          <SaveStatusBadge status={saveStatus} />
           <div className="flex items-center gap-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 p-1">
             {(['ALL', 'TWK', 'TIU', 'TKP'] as const).map((cat) => (
               <button
@@ -375,6 +652,19 @@ export function PracticeView({
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleFlag}
+                  aria-label="Tandai ragu-ragu"
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                    flaggedMap[current.id]
+                      ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" fill={flaggedMap[current.id] ? 'currentColor' : 'none'} />
+                  <span className="hidden sm:inline">{flaggedMap[current.id] ? 'Ragu' : 'Tandai'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => onToggleBookmark(current.id)}
@@ -530,32 +820,23 @@ export function PracticeView({
                   placeholder="Jelaskan singkat bagian yang perlu ditinjau..."
                   className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                 />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-2">
                   <button
                     type="submit"
-                    disabled={reportSubmitting || reportReason.trim().length < 5}
-                    className="rounded-lg bg-navy-900 dark:bg-blue-700 disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white"
+                    className="rounded-lg bg-navy-900 dark:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white"
                   >
-                    {reportSubmitting ? 'Menyimpan...' : 'Kirim Laporan'}
+                    Kirim Laporan
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setReportOpen(false);
-                      setReportError('');
-                    }}
+                    onClick={() => setReportOpen(false)}
                     className="text-xs text-slate-500 hover:underline"
                   >
                     Batal
                   </button>
                   {reportSuccess && (
                     <span className="text-xs font-semibold text-emerald-600">
-                      Laporan berhasil tersimpan di server untuk ditinjau editor.
-                    </span>
-                  )}
-                  {reportError && (
-                    <span role="alert" className="text-xs font-semibold text-red-600 dark:text-red-400">
-                      {reportError}
+                      Laporan tersimpan untuk ditinjau editor.
                     </span>
                   )}
                 </div>
@@ -665,15 +946,24 @@ export function PracticeView({
                     className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-3.5 py-2 text-xs font-semibold text-white transition-colors"
                   >
                     <Bot className="h-3.5 w-3.5" />
-                    Tanya AI Tutor
+                    Tanya AI
                   </button>
+                  {onOpenMaterials && (
+                    <button
+                      type="button"
+                      onClick={onOpenMaterials}
+                      className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      Pelajari Materi
+                    </button>
+                  )}
                   {current.similarQuestionId && (
                     <button
                       type="button"
                       onClick={handleJumpSimilar}
                       className="rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
                     >
-                      Latihan Soal Serupa
+                      Soal Serupa
                     </button>
                   )}
                   <button
@@ -681,7 +971,7 @@ export function PracticeView({
                     onClick={handleRetryQuestion}
                     className="rounded-lg px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:underline"
                   >
-                    Ulangi soal ini
+                    Coba Lagi
                   </button>
                 </div>
               </div>
@@ -692,7 +982,7 @@ export function PracticeView({
               <button
                 type="button"
                 disabled={safeIndex === 0}
-                onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+                onClick={() => handleNavigateIndex(safeIndex - 1)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -701,7 +991,7 @@ export function PracticeView({
               <button
                 type="button"
                 disabled={safeIndex >= filtered.length - 1}
-                onClick={() => setCurrentIndex((i) => Math.min(filtered.length - 1, i + 1))}
+                onClick={() => handleNavigateIndex(safeIndex + 1)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-navy-900 dark:bg-blue-700 hover:bg-navy-800 dark:hover:bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
               >
                 Berikutnya
@@ -738,7 +1028,7 @@ export function PracticeView({
                   <button
                     key={q.id}
                     type="button"
-                    onClick={() => setCurrentIndex(idx)}
+                    onClick={() => handleNavigateIndex(idx)}
                     className={`h-10 rounded-lg border text-xs font-mono font-semibold tabular-nums transition-colors ${cls}`}
                   >
                     {idx + 1}

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { getApps, getApp, initializeApp } from 'firebase-admin/app';
 import { FieldPath, Timestamp, getFirestore, type Firestore } from 'firebase-admin/firestore';
 import type {
+  AuditLogEntry,
   ContentPipelineLog,
   ExamAnswerRecord,
   ExamCategory,
@@ -15,7 +16,26 @@ import type {
   Question,
   UpdateScheduleConfig,
 } from '../src/types.ts';
+import type {
+  InvoiceRecord,
+  PaymentSettingsConfig,
+  SubscriptionPlanConfig,
+  UserSubscriptionEntitlement,
+} from '../src/lib/commerce.ts';
+import type { QuotaActorType, QuotaSettingsConfig } from '../src/lib/quota.ts';
+import type { DigitalLibraryItem } from '../src/data/digitalLibrary.ts';
 import type { SourceSnapshotRecord } from './sourceMonitor.ts';
+import type {
+  IntelligenceAnswerRecord,
+  IntelligenceAttemptRecord,
+  IntelligenceDomainSpec,
+  IntelligenceItemParameter,
+  IntelligenceNormTable,
+  IntelligenceQuestion,
+  IntelligenceResultRecord,
+  IntelligenceTestVersionRecord,
+  IqValidationGates,
+} from '../src/lib/intelligenceTypes.ts';
 import {
   buildQuestionVersionId,
   classifyQuestionPool,
@@ -32,6 +52,19 @@ import {
   type QuestionPoolType,
   type QuestionPublicContentDoc,
 } from './questionStorage.ts';
+
+export interface TryoutEventConfig {
+  id: string;
+  title: string;
+  packageId: string;
+  scheduleLabel: string;
+  startsAt: string;
+  endsAt: string;
+  isActive: boolean;
+  isPremium: boolean;
+  description: string;
+  updatedAt: string;
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,7 +91,54 @@ export interface StoredExamSessionMeta {
   currentIndex: number;
   submitted: boolean;
   submittedAtMs?: number;
+  updatedAtMs?: number;
   resultId?: string;
+}
+
+export interface StoredDailyQuotaLedger {
+  actorKeyHash: string;
+  actorType: QuotaActorType;
+  userEmail?: string;
+  dateKey: string; // YYYY-MM-DD in Asia/Jakarta (WIB)
+  questionIds: string[];
+  updatedAt: string;
+}
+
+export interface StoredPracticeSessionAnswer {
+  questionId: string;
+  selectedKey: OptionKey | null;
+  flagged: boolean;
+  isCorrect?: boolean;
+  earnedScore?: number;
+  savedAt: string;
+  clientSeq: number;
+}
+
+export interface StoredPracticeSession {
+  sessionId: string;
+  sessionAccessToken: string;
+  mode: 'practice' | 'diagnostic';
+  actorKeyHash: string;
+  userId: string;
+  actorLabel: string;
+  title: string;
+  category: string;
+  questionIds: string[];
+  questionVersions: Record<string, number>;
+  currentIndex: number;
+  answers: Record<string, StoredPracticeSessionAnswer>;
+  status: 'active' | 'completed';
+  startedAtMs: number;
+  updatedAtMs: number;
+  completedAtMs?: number;
+}
+
+export interface ConsumeDailyQuotaOutcome {
+  allowedIds: string[];
+  newlyChargedIds: string[];
+  blockedIds: string[];
+  usedCount: number;
+  remaining: number;
 }
 
 export interface StoredExamSession {
@@ -334,6 +414,80 @@ export interface PersistentStore {
   acquireLock(jobName: string, owner: string, ttlMs: number): Promise<boolean>;
   releaseLock(jobName: string, owner?: string): Promise<void>;
   listLocks(): Promise<StoredDistributedLock[]>;
+
+  // V5 Commercial Plans, Payment Config, Invoices & Entitlements
+  savePlansConfig(plans: SubscriptionPlanConfig[]): Promise<void>;
+  getPlansConfig(): Promise<SubscriptionPlanConfig[] | null>;
+  savePaymentConfig(config: PaymentSettingsConfig): Promise<void>;
+  getPaymentConfig(): Promise<PaymentSettingsConfig | null>;
+  saveInvoice(invoice: InvoiceRecord): Promise<void>;
+  getInvoice(invoiceId: string): Promise<InvoiceRecord | null>;
+  listInvoices(userId?: string): Promise<InvoiceRecord[]>;
+  saveUserEntitlement(ent: UserSubscriptionEntitlement): Promise<void>;
+  getUserEntitlement(userId: string): Promise<UserSubscriptionEntitlement | null>;
+  appendCommerceAuditLog(entry: AuditLogEntry): Promise<void>;
+  listCommerceAuditLogs(limit?: number): Promise<AuditLogEntry[]>;
+  saveTryoutEvents(events: TryoutEventConfig[]): Promise<void>;
+  getTryoutEvents(): Promise<TryoutEventConfig[] | null>;
+  saveLibraryItems(items: DigitalLibraryItem[]): Promise<void>;
+  getLibraryItems(): Promise<DigitalLibraryItem[] | null>;
+
+  // LulusAja Intelligence Test (normalized psychometric-ready collections)
+  seedIntelligenceCatalog(params: {
+    testVersion: IntelligenceTestVersionRecord;
+    domains: IntelligenceDomainSpec[];
+    questions: IntelligenceQuestion[];
+    validationGates: IqValidationGates;
+  }): Promise<void>;
+  getIntelligenceMeta(): Promise<{
+    testVersion: IntelligenceTestVersionRecord | null;
+    domains: IntelligenceDomainSpec[];
+    validationGates: IqValidationGates | null;
+    activeNorm: IntelligenceNormTable | null;
+  }>;
+  listIntelligenceQuestions(params?: { includeInactive?: boolean }): Promise<IntelligenceQuestion[]>;
+  getIntelligenceQuestion(questionId: string): Promise<IntelligenceQuestion | null>;
+  saveIntelligenceQuestion(question: IntelligenceQuestion): Promise<IntelligenceQuestion>;
+  saveIntelligenceAttempt(attempt: IntelligenceAttemptRecord): Promise<void>;
+  getIntelligenceAttempt(attemptId: string): Promise<IntelligenceAttemptRecord | null>;
+  listIntelligenceAttempts(): Promise<IntelligenceAttemptRecord[]>;
+  saveIntelligenceResponse(
+    attemptId: string,
+    answer: IntelligenceAnswerRecord,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'SUBMITTED' | 'EXPIRED' | 'STALE_WRITE'; clientSeq?: number }>;
+  saveIntelligenceResult(result: IntelligenceResultRecord): Promise<void>;
+  getIntelligenceResult(resultId: string): Promise<IntelligenceResultRecord | null>;
+  listIntelligenceResults(userId?: string): Promise<IntelligenceResultRecord[]>;
+  listIntelligenceItemParameters(): Promise<IntelligenceItemParameter[]>;
+  saveIntelligenceItemParameter(param: IntelligenceItemParameter): Promise<void>;
+  listIntelligenceNorms(): Promise<IntelligenceNormTable[]>;
+
+  // Daily WIB free quota ledger, settings, persistent practice/diagnostic sessions & admin overviews
+  getQuotaSettings(): Promise<QuotaSettingsConfig | null>;
+  saveQuotaSettings(cfg: QuotaSettingsConfig): Promise<void>;
+  getDailyQuotaLedger(actorKeyHash: string, dateKey: string): Promise<StoredDailyQuotaLedger | null>;
+  consumeDailyQuotaAtomic(params: {
+    actorKeyHash: string;
+    actorType: QuotaActorType;
+    userEmail?: string;
+    dateKey: string;
+    requestedIds: string[];
+    limit: number;
+  }): Promise<ConsumeDailyQuotaOutcome>;
+  listDailyQuotaLedgers(dateKey: string, limit?: number): Promise<StoredDailyQuotaLedger[]>;
+  listExamSessionsForUser(userId: string): Promise<StoredExamSession[]>;
+  listRecentExamSessions(limit?: number): Promise<StoredExamSession[]>;
+  savePracticeSession(session: StoredPracticeSession): Promise<void>;
+  getPracticeSession(sessionId: string): Promise<StoredPracticeSession | null>;
+  listActivePracticeSessionsForActor(actorKeyHash: string): Promise<StoredPracticeSession[]>;
+  listRecentPracticeSessions(limit?: number): Promise<StoredPracticeSession[]>;
+  savePracticeAnswer(
+    sessionId: string,
+    answer: StoredPracticeSessionAnswer,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'COMPLETED' | 'STALE_WRITE'; clientSeq?: number }>;
+  listAllUserEntitlements(): Promise<UserSubscriptionEntitlement[]>;
 }
 
 function emptyAiUsage(dateKey: string): StoredAiUsageState {
@@ -453,6 +607,30 @@ export class VolatileMemoryStore implements PersistentStore {
   private sourceSnapshots = new Map<string, SourceSnapshotRecord>();
   private jobRuns: StoredJobRunRecord[] = [];
   private locks = new Map<string, StoredDistributedLock>();
+  private plansConfig: SubscriptionPlanConfig[] | null = null;
+  private paymentConfig: PaymentSettingsConfig | null = null;
+  private invoices = new Map<string, InvoiceRecord>();
+  private userEntitlements = new Map<string, UserSubscriptionEntitlement>();
+  private commerceAuditLogs: AuditLogEntry[] = [];
+  private tryoutEvents: TryoutEventConfig[] | null = null;
+  private libraryItems: DigitalLibraryItem[] | null = null;
+
+  // Intelligence Test collections
+  private intelTestVersion: IntelligenceTestVersionRecord | null = null;
+  private intelDomains: IntelligenceDomainSpec[] = [];
+  private intelValidationGates: IqValidationGates | null = null;
+  private intelQuestions = new Map<string, IntelligenceQuestion>();
+  private intelAttempts = new Map<string, IntelligenceAttemptRecord>();
+  private intelResponseSeqs = new Map<string, number>();
+  private intelResults = new Map<string, IntelligenceResultRecord>();
+  private intelItemParams = new Map<string, IntelligenceItemParameter>();
+  private intelNorms = new Map<string, IntelligenceNormTable>();
+
+  // Daily WIB quota & persistent practice/diagnostic sessions
+  private quotaSettings: QuotaSettingsConfig | null = null;
+  private dailyQuotaLedgers = new Map<string, StoredDailyQuotaLedger>();
+  private practiceSessions = new Map<string, StoredPracticeSession>();
+  private practiceSeqs = new Map<string, number>();
 
   private readonly status: PersistentStoreStatus;
 
@@ -1098,6 +1276,355 @@ export class VolatileMemoryStore implements PersistentStore {
       if (v.expiresAtMs <= now) this.locks.delete(k);
     }
     return Array.from(this.locks.values()).map((l) => structuredClone(l));
+  }
+
+  async savePlansConfig(plans: SubscriptionPlanConfig[]): Promise<void> {
+    this.plansConfig = structuredClone(plans);
+  }
+  async getPlansConfig(): Promise<SubscriptionPlanConfig[] | null> {
+    return this.plansConfig ? structuredClone(this.plansConfig) : null;
+  }
+  async savePaymentConfig(config: PaymentSettingsConfig): Promise<void> {
+    this.paymentConfig = structuredClone(config);
+  }
+  async getPaymentConfig(): Promise<PaymentSettingsConfig | null> {
+    return this.paymentConfig ? structuredClone(this.paymentConfig) : null;
+  }
+  async saveInvoice(invoice: InvoiceRecord): Promise<void> {
+    this.invoices.set(invoice.id, structuredClone(invoice));
+  }
+  async getInvoice(invoiceId: string): Promise<InvoiceRecord | null> {
+    const found = this.invoices.get(invoiceId);
+    return found ? structuredClone(found) : null;
+  }
+  async listInvoices(userId?: string): Promise<InvoiceRecord[]> {
+    const all = Array.from(this.invoices.values())
+      .filter((inv) => (!userId ? true : inv.userId === userId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return structuredClone(all);
+  }
+  async saveUserEntitlement(ent: UserSubscriptionEntitlement): Promise<void> {
+    this.userEntitlements.set(ent.userId, structuredClone(ent));
+  }
+  async getUserEntitlement(userId: string): Promise<UserSubscriptionEntitlement | null> {
+    const found = this.userEntitlements.get(userId);
+    return found ? structuredClone(found) : null;
+  }
+  async appendCommerceAuditLog(entry: AuditLogEntry): Promise<void> {
+    this.commerceAuditLogs.unshift(structuredClone(entry));
+    if (this.commerceAuditLogs.length > 200) this.commerceAuditLogs.length = 200;
+  }
+  async listCommerceAuditLogs(limit: number = 50): Promise<AuditLogEntry[]> {
+    return structuredClone(this.commerceAuditLogs.slice(0, limit));
+  }
+  async saveTryoutEvents(events: TryoutEventConfig[]): Promise<void> {
+    this.tryoutEvents = structuredClone(events);
+  }
+  async getTryoutEvents(): Promise<TryoutEventConfig[] | null> {
+    return this.tryoutEvents ? structuredClone(this.tryoutEvents) : null;
+  }
+  async saveLibraryItems(items: DigitalLibraryItem[]): Promise<void> {
+    this.libraryItems = structuredClone(items);
+  }
+  async getLibraryItems(): Promise<DigitalLibraryItem[] | null> {
+    return this.libraryItems ? structuredClone(this.libraryItems) : null;
+  }
+
+  async seedIntelligenceCatalog(params: {
+    testVersion: IntelligenceTestVersionRecord;
+    domains: IntelligenceDomainSpec[];
+    questions: IntelligenceQuestion[];
+    validationGates: IqValidationGates;
+  }): Promise<void> {
+    if (!this.intelTestVersion) {
+      this.intelTestVersion = structuredClone(params.testVersion);
+    }
+    if (this.intelDomains.length === 0) {
+      this.intelDomains = structuredClone(params.domains);
+    }
+    if (!this.intelValidationGates) {
+      this.intelValidationGates = structuredClone(params.validationGates);
+    }
+    if (this.intelQuestions.size === 0) {
+      for (const q of params.questions) {
+        this.intelQuestions.set(q.id, structuredClone(q));
+        if (!this.intelItemParams.has(q.id)) {
+          this.intelItemParams.set(q.id, {
+            questionId: q.id,
+            version: q.version,
+            model: '2PL',
+            a: q.discriminationA,
+            b: q.difficultyB,
+            seA: null,
+            seB: null,
+            sampleSize: 0,
+            calibratedAt: null,
+            status: 'uncalibrated',
+          });
+        }
+      }
+    }
+  }
+
+  async getIntelligenceMeta(): Promise<{
+    testVersion: IntelligenceTestVersionRecord | null;
+    domains: IntelligenceDomainSpec[];
+    validationGates: IqValidationGates | null;
+    activeNorm: IntelligenceNormTable | null;
+  }> {
+    const activeNorm =
+      Array.from(this.intelNorms.values()).find((n) => n.status === 'active') ?? null;
+    return {
+      testVersion: this.intelTestVersion ? structuredClone(this.intelTestVersion) : null,
+      domains: structuredClone(this.intelDomains),
+      validationGates: this.intelValidationGates ? structuredClone(this.intelValidationGates) : null,
+      activeNorm: activeNorm ? structuredClone(activeNorm) : null,
+    };
+  }
+
+  async listIntelligenceQuestions(params?: {
+    includeInactive?: boolean;
+  }): Promise<IntelligenceQuestion[]> {
+    const items = Array.from(this.intelQuestions.values())
+      .filter((q) => (params?.includeInactive ? true : q.active && q.validationStatus !== 'archived'))
+      .sort((a, b) => a.id.localeCompare(b.id));
+    return structuredClone(items);
+  }
+
+  async getIntelligenceQuestion(questionId: string): Promise<IntelligenceQuestion | null> {
+    const found = this.intelQuestions.get(questionId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async saveIntelligenceQuestion(question: IntelligenceQuestion): Promise<IntelligenceQuestion> {
+    const cloned = structuredClone(question);
+    this.intelQuestions.set(cloned.id, cloned);
+    const existingParam = this.intelItemParams.get(cloned.id);
+    if (!existingParam || existingParam.version !== cloned.version) {
+      this.intelItemParams.set(cloned.id, {
+        questionId: cloned.id,
+        version: cloned.version,
+        model: '2PL',
+        a: cloned.discriminationA,
+        b: cloned.difficultyB,
+        seA: null,
+        seB: null,
+        sampleSize: existingParam && existingParam.version === cloned.version ? existingParam.sampleSize : 0,
+        calibratedAt: null,
+        status:
+          cloned.discriminationA !== null && cloned.difficultyB !== null
+            ? 'calibrated'
+            : 'uncalibrated',
+      });
+    }
+    return structuredClone(cloned);
+  }
+
+  async saveIntelligenceAttempt(attempt: IntelligenceAttemptRecord): Promise<void> {
+    this.intelAttempts.set(attempt.attemptId, structuredClone(attempt));
+  }
+
+  async getIntelligenceAttempt(attemptId: string): Promise<IntelligenceAttemptRecord | null> {
+    const found = this.intelAttempts.get(attemptId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listIntelligenceAttempts(): Promise<IntelligenceAttemptRecord[]> {
+    return structuredClone(Array.from(this.intelAttempts.values()));
+  }
+
+  async saveIntelligenceResponse(
+    attemptId: string,
+    answer: IntelligenceAnswerRecord,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'SUBMITTED' | 'EXPIRED' | 'STALE_WRITE'; clientSeq?: number }> {
+    const attempt = this.intelAttempts.get(attemptId);
+    if (!attempt) return { saved: false, reason: 'NOT_FOUND' };
+    if (attempt.submitted) return { saved: false, reason: 'SUBMITTED' };
+    if (Date.now() > attempt.endsAtMs + 2000) return { saved: false, reason: 'EXPIRED' };
+
+    const seqKey = `${attemptId}::${answer.questionId}`;
+    const prevSeq = this.intelResponseSeqs.get(seqKey);
+    if (typeof prevSeq === 'number' && answer.clientSeq < prevSeq) {
+      return { saved: false, reason: 'STALE_WRITE', clientSeq: prevSeq };
+    }
+    attempt.answers[answer.questionId] = structuredClone(answer);
+    if (typeof currentIndex === 'number' && Number.isFinite(currentIndex)) {
+      attempt.currentIndex = Math.max(
+        0,
+        Math.min(attempt.questionIds.length - 1, Math.round(currentIndex))
+      );
+    }
+    this.intelResponseSeqs.set(seqKey, answer.clientSeq);
+    return { saved: true, clientSeq: answer.clientSeq };
+  }
+
+  async saveIntelligenceResult(result: IntelligenceResultRecord): Promise<void> {
+    this.intelResults.set(result.resultId, structuredClone(result));
+  }
+
+  async getIntelligenceResult(resultId: string): Promise<IntelligenceResultRecord | null> {
+    const found = this.intelResults.get(resultId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listIntelligenceResults(userId?: string): Promise<IntelligenceResultRecord[]> {
+    const items = Array.from(this.intelResults.values())
+      .filter((r) => (!userId ? true : r.userId === userId))
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+    return structuredClone(items);
+  }
+
+  async listIntelligenceItemParameters(): Promise<IntelligenceItemParameter[]> {
+    return structuredClone(Array.from(this.intelItemParams.values()));
+  }
+
+  async saveIntelligenceItemParameter(param: IntelligenceItemParameter): Promise<void> {
+    this.intelItemParams.set(param.questionId, structuredClone(param));
+  }
+
+  async listIntelligenceNorms(): Promise<IntelligenceNormTable[]> {
+    return structuredClone(Array.from(this.intelNorms.values()));
+  }
+
+  async getQuotaSettings(): Promise<QuotaSettingsConfig | null> {
+    return this.quotaSettings ? structuredClone(this.quotaSettings) : null;
+  }
+
+  async saveQuotaSettings(cfg: QuotaSettingsConfig): Promise<void> {
+    this.quotaSettings = structuredClone(cfg);
+  }
+
+  async getDailyQuotaLedger(actorKeyHash: string, dateKey: string): Promise<StoredDailyQuotaLedger | null> {
+    const found = this.dailyQuotaLedgers.get(`${dateKey}::${actorKeyHash}`);
+    return found ? structuredClone(found) : null;
+  }
+
+  async consumeDailyQuotaAtomic(params: {
+    actorKeyHash: string;
+    actorType: QuotaActorType;
+    userEmail?: string;
+    dateKey: string;
+    requestedIds: string[];
+    limit: number;
+  }): Promise<ConsumeDailyQuotaOutcome> {
+    // Synchronous block ensures strict atomicity in single-threaded Node.js runtime
+    const key = `${params.dateKey}::${params.actorKeyHash}`;
+    const existing = this.dailyQuotaLedgers.get(key) ?? {
+      actorKeyHash: params.actorKeyHash,
+      actorType: params.actorType,
+      userEmail: params.userEmail,
+      dateKey: params.dateKey,
+      questionIds: [],
+      updatedAt: new Date().toISOString(),
+    };
+    const seen = new Set(existing.questionIds);
+    const safeLimit = Math.max(0, Math.floor(params.limit));
+    const allowedIds: string[] = [];
+    const newlyChargedIds: string[] = [];
+    const blockedIds: string[] = [];
+    const seenReq = new Set<string>();
+
+    for (const qid of params.requestedIds) {
+      if (!qid || seenReq.has(qid)) continue;
+      seenReq.add(qid);
+      if (seen.has(qid)) {
+        allowedIds.push(qid);
+      } else if (seen.size < safeLimit) {
+        seen.add(qid);
+        existing.questionIds.push(qid);
+        newlyChargedIds.push(qid);
+        allowedIds.push(qid);
+      } else {
+        blockedIds.push(qid);
+      }
+    }
+
+    if (params.userEmail && !existing.userEmail) existing.userEmail = params.userEmail;
+    existing.updatedAt = new Date().toISOString();
+    this.dailyQuotaLedgers.set(key, existing);
+
+    const usedCount = existing.questionIds.length;
+    return {
+      allowedIds,
+      newlyChargedIds,
+      blockedIds,
+      usedCount,
+      remaining: Math.max(0, safeLimit - usedCount),
+    };
+  }
+
+  async listDailyQuotaLedgers(dateKey: string, limit: number = 100): Promise<StoredDailyQuotaLedger[]> {
+    const items = Array.from(this.dailyQuotaLedgers.values())
+      .filter((l) => l.dateKey === dateKey)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit);
+    return structuredClone(items);
+  }
+
+  async listExamSessionsForUser(userId: string): Promise<StoredExamSession[]> {
+    const items = Array.from(this.sessions.values())
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+    return structuredClone(items);
+  }
+
+  async listRecentExamSessions(limit: number = 100): Promise<StoredExamSession[]> {
+    const items = Array.from(this.sessions.values())
+      .sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0))
+      .slice(0, limit);
+    return structuredClone(items);
+  }
+
+  async savePracticeSession(session: StoredPracticeSession): Promise<void> {
+    this.practiceSessions.set(session.sessionId, structuredClone(session));
+  }
+
+  async getPracticeSession(sessionId: string): Promise<StoredPracticeSession | null> {
+    const found = this.practiceSessions.get(sessionId);
+    return found ? structuredClone(found) : null;
+  }
+
+  async listActivePracticeSessionsForActor(actorKeyHash: string): Promise<StoredPracticeSession[]> {
+    const items = Array.from(this.practiceSessions.values())
+      .filter((s) => s.actorKeyHash === actorKeyHash && s.status === 'active')
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+    return structuredClone(items);
+  }
+
+  async listRecentPracticeSessions(limit: number = 100): Promise<StoredPracticeSession[]> {
+    const items = Array.from(this.practiceSessions.values())
+      .sort((a, b) => b.updatedAtMs - a.updatedAtMs)
+      .slice(0, limit);
+    return structuredClone(items);
+  }
+
+  async savePracticeAnswer(
+    sessionId: string,
+    answer: StoredPracticeSessionAnswer,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'COMPLETED' | 'STALE_WRITE'; clientSeq?: number }> {
+    const session = this.practiceSessions.get(sessionId);
+    if (!session) return { saved: false, reason: 'NOT_FOUND' };
+    if (session.status !== 'active') return { saved: false, reason: 'COMPLETED' };
+
+    const seqKey = `${sessionId}::${answer.questionId}`;
+    const prevSeq = this.practiceSeqs.get(seqKey);
+    if (typeof prevSeq === 'number' && answer.clientSeq < prevSeq) {
+      return { saved: false, reason: 'STALE_WRITE', clientSeq: prevSeq };
+    }
+
+    session.answers[answer.questionId] = structuredClone(answer);
+    if (typeof currentIndex === 'number' && Number.isFinite(currentIndex)) {
+      session.currentIndex = Math.max(0, Math.min(Math.max(0, session.questionIds.length - 1), Math.round(currentIndex)));
+    }
+    session.updatedAtMs = Date.now();
+    this.practiceSeqs.set(seqKey, answer.clientSeq);
+    return { saved: true, clientSeq: answer.clientSeq };
+  }
+
+  async listAllUserEntitlements(): Promise<UserSubscriptionEntitlement[]> {
+    return structuredClone(Array.from(this.userEntitlements.values()));
   }
 }
 
@@ -1924,6 +2451,518 @@ export class FirestorePersistentStore implements PersistentStore {
     return snap.docs
       .map((d) => d.data() as StoredDistributedLock)
       .filter((l) => l.expiresAtMs > now);
+  }
+
+  async savePlansConfig(plans: SubscriptionPlanConfig[]): Promise<void> {
+    await this.db.collection('server_state').doc('plans_config').set({ plans, updatedAt: new Date().toISOString() });
+  }
+  async getPlansConfig(): Promise<SubscriptionPlanConfig[] | null> {
+    const snap = await this.db.collection('server_state').doc('plans_config').get();
+    const data = snap.data() as { plans?: SubscriptionPlanConfig[] } | undefined;
+    return Array.isArray(data?.plans) ? data.plans : null;
+  }
+  async savePaymentConfig(config: PaymentSettingsConfig): Promise<void> {
+    await this.db.collection('server_state').doc('payment_config').set(config);
+  }
+  async getPaymentConfig(): Promise<PaymentSettingsConfig | null> {
+    const snap = await this.db.collection('server_state').doc('payment_config').get();
+    return snap.exists ? (snap.data() as PaymentSettingsConfig) : null;
+  }
+  async saveInvoice(invoice: InvoiceRecord): Promise<void> {
+    await this.db.collection('commerce_invoices').doc(invoice.id).set(invoice);
+  }
+  async getInvoice(invoiceId: string): Promise<InvoiceRecord | null> {
+    const snap = await this.db.collection('commerce_invoices').doc(invoiceId).get();
+    return snap.exists ? (snap.data() as InvoiceRecord) : null;
+  }
+  async listInvoices(userId?: string): Promise<InvoiceRecord[]> {
+    const base = this.db.collection('commerce_invoices');
+    const snap = userId
+      ? await base.where('userId', '==', userId).limit(100).get()
+      : await base.orderBy('createdAt', 'desc').limit(200).get();
+    return snap.docs
+      .map((d) => d.data() as InvoiceRecord)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+  async saveUserEntitlement(ent: UserSubscriptionEntitlement): Promise<void> {
+    await this.db.collection('user_entitlements').doc(ent.userId).set(ent);
+  }
+  async getUserEntitlement(userId: string): Promise<UserSubscriptionEntitlement | null> {
+    const snap = await this.db.collection('user_entitlements').doc(userId).get();
+    return snap.exists ? (snap.data() as UserSubscriptionEntitlement) : null;
+  }
+  async appendCommerceAuditLog(entry: AuditLogEntry): Promise<void> {
+    await this.db.collection('commerce_audit_logs').doc(entry.id).set(entry);
+  }
+  async listCommerceAuditLogs(limit: number = 50): Promise<AuditLogEntry[]> {
+    const snap = await this.db
+      .collection('commerce_audit_logs')
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    return snap.docs.map((d) => d.data() as AuditLogEntry);
+  }
+  async saveTryoutEvents(events: TryoutEventConfig[]): Promise<void> {
+    await this.db.collection('server_state').doc('tryout_events').set({ events, updatedAt: new Date().toISOString() });
+  }
+  async getTryoutEvents(): Promise<TryoutEventConfig[] | null> {
+    const snap = await this.db.collection('server_state').doc('tryout_events').get();
+    const data = snap.data() as { events?: TryoutEventConfig[] } | undefined;
+    return Array.isArray(data?.events) ? data.events : null;
+  }
+  async saveLibraryItems(items: DigitalLibraryItem[]): Promise<void> {
+    await this.db.collection('server_state').doc('digital_library').set({ items, updatedAt: new Date().toISOString() });
+  }
+  async getLibraryItems(): Promise<DigitalLibraryItem[] | null> {
+    const snap = await this.db.collection('server_state').doc('digital_library').get();
+    const data = snap.data() as { items?: DigitalLibraryItem[] } | undefined;
+    return Array.isArray(data?.items) ? data.items : null;
+  }
+
+  async seedIntelligenceCatalog(params: {
+    testVersion: IntelligenceTestVersionRecord;
+    domains: IntelligenceDomainSpec[];
+    questions: IntelligenceQuestion[];
+    validationGates: IqValidationGates;
+  }): Promise<void> {
+    const testDocRef = this.db.collection('intelligence_tests').doc('default');
+    const existing = await testDocRef.get();
+    if (!existing.exists) {
+      await testDocRef.set({
+        ...params.testVersion,
+        validationGates: params.validationGates,
+        updatedAt: new Date().toISOString(),
+      });
+      await this.db
+        .collection('intelligence_test_versions')
+        .doc(params.testVersion.versionId)
+        .set(params.testVersion);
+      const domainBatch = this.db.batch();
+      for (const domain of params.domains) {
+        domainBatch.set(this.db.collection('intelligence_domains').doc(domain.id), domain);
+      }
+      await domainBatch.commit();
+    }
+    const qSnap = await this.db.collection('intelligence_questions').limit(1).get();
+    if (qSnap.empty) {
+      const batch = this.db.batch();
+      for (const q of params.questions) {
+        batch.set(this.db.collection('intelligence_questions').doc(q.id), q);
+        for (const opt of q.options) {
+          batch.set(this.db.collection('intelligence_options').doc(opt.optionId), {
+            questionId: q.id,
+            ...opt,
+          });
+        }
+        batch.set(this.db.collection('intelligence_item_parameters').doc(q.id), {
+          questionId: q.id,
+          version: q.version,
+          model: '2PL',
+          a: q.discriminationA,
+          b: q.difficultyB,
+          seA: null,
+          seB: null,
+          sampleSize: 0,
+          calibratedAt: null,
+          status: 'uncalibrated',
+        });
+      }
+      await batch.commit();
+    }
+  }
+
+  async getIntelligenceMeta(): Promise<{
+    testVersion: IntelligenceTestVersionRecord | null;
+    domains: IntelligenceDomainSpec[];
+    validationGates: IqValidationGates | null;
+    activeNorm: IntelligenceNormTable | null;
+  }> {
+    const [testSnap, domainsSnap, normsSnap] = await Promise.all([
+      this.db.collection('intelligence_tests').doc('default').get(),
+      this.db.collection('intelligence_domains').get(),
+      this.db.collection('intelligence_norms').where('status', '==', 'active').limit(1).get(),
+    ]);
+    const testData = testSnap.exists ? (testSnap.data() as IntelligenceTestVersionRecord & { validationGates?: IqValidationGates }) : null;
+    const domains = domainsSnap.docs.map((d) => d.data() as IntelligenceDomainSpec);
+    const activeNorm = normsSnap.empty ? null : (normsSnap.docs[0].data() as IntelligenceNormTable);
+    return {
+      testVersion: testData,
+      domains,
+      validationGates: testData?.validationGates ?? null,
+      activeNorm,
+    };
+  }
+
+  async listIntelligenceQuestions(params?: {
+    includeInactive?: boolean;
+  }): Promise<IntelligenceQuestion[]> {
+    const snap = await this.db.collection('intelligence_questions').get();
+    return snap.docs
+      .map((d) => d.data() as IntelligenceQuestion)
+      .filter((q) => (params?.includeInactive ? true : q.active && q.validationStatus !== 'archived'))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async getIntelligenceQuestion(questionId: string): Promise<IntelligenceQuestion | null> {
+    const snap = await this.db.collection('intelligence_questions').doc(questionId).get();
+    return snap.exists ? (snap.data() as IntelligenceQuestion) : null;
+  }
+
+  async saveIntelligenceQuestion(question: IntelligenceQuestion): Promise<IntelligenceQuestion> {
+    await this.db.collection('intelligence_questions').doc(question.id).set(question);
+    const batch = this.db.batch();
+    for (const opt of question.options) {
+      batch.set(this.db.collection('intelligence_options').doc(opt.optionId), {
+        questionId: question.id,
+        ...opt,
+      });
+    }
+    await batch.commit();
+    return question;
+  }
+
+  async saveIntelligenceAttempt(attempt: IntelligenceAttemptRecord): Promise<void> {
+    const { answers, ...meta } = attempt;
+    await this.db.collection('intelligence_attempts').doc(attempt.attemptId).set(meta);
+    const entries = Object.values(answers);
+    if (entries.length > 0) {
+      const batch = this.db.batch();
+      for (const ans of entries) {
+        batch.set(
+          this.db
+            .collection('intelligence_attempts')
+            .doc(attempt.attemptId)
+            .collection('responses')
+            .doc(ans.questionId),
+          ans
+        );
+      }
+      await batch.commit();
+    }
+  }
+
+  async getIntelligenceAttempt(attemptId: string): Promise<IntelligenceAttemptRecord | null> {
+    const snap = await this.db.collection('intelligence_attempts').doc(attemptId).get();
+    if (!snap.exists) return null;
+    const meta = snap.data() as Omit<IntelligenceAttemptRecord, 'answers'>;
+    const respSnap = await this.db
+      .collection('intelligence_attempts')
+      .doc(attemptId)
+      .collection('responses')
+      .get();
+    const answers: Record<string, IntelligenceAnswerRecord> = {};
+    for (const doc of respSnap.docs) {
+      const a = doc.data() as IntelligenceAnswerRecord;
+      answers[a.questionId] = a;
+    }
+    return { ...meta, answers };
+  }
+
+  async listIntelligenceAttempts(): Promise<IntelligenceAttemptRecord[]> {
+    const snap = await this.db.collection('intelligence_attempts').limit(500).get();
+    return snap.docs.map((d) => ({
+      ...(d.data() as Omit<IntelligenceAttemptRecord, 'answers'>),
+      answers: {},
+    }));
+  }
+
+  async saveIntelligenceResponse(
+    attemptId: string,
+    answer: IntelligenceAnswerRecord,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'SUBMITTED' | 'EXPIRED' | 'STALE_WRITE'; clientSeq?: number }> {
+    const attemptRef = this.db.collection('intelligence_attempts').doc(attemptId);
+    const respRef = attemptRef.collection('responses').doc(answer.questionId);
+    return this.db.runTransaction(async (tx) => {
+      const attemptSnap = await tx.get(attemptRef);
+      if (!attemptSnap.exists) return { saved: false, reason: 'NOT_FOUND' as const };
+      const attempt = attemptSnap.data() as Omit<IntelligenceAttemptRecord, 'answers'>;
+      if (attempt.submitted) return { saved: false, reason: 'SUBMITTED' as const };
+      if (Date.now() > attempt.endsAtMs + 2000) return { saved: false, reason: 'EXPIRED' as const };
+
+      const prevSnap = await tx.get(respRef);
+      if (prevSnap.exists) {
+        const prev = prevSnap.data() as IntelligenceAnswerRecord;
+        if (answer.clientSeq < prev.clientSeq) {
+          return { saved: false, reason: 'STALE_WRITE' as const, clientSeq: prev.clientSeq };
+        }
+      }
+      tx.set(respRef, answer);
+      if (typeof currentIndex === 'number' && Number.isFinite(currentIndex)) {
+        tx.update(attemptRef, {
+          currentIndex: Math.max(0, Math.min(attempt.questionIds.length - 1, Math.round(currentIndex))),
+        });
+      }
+      return { saved: true, clientSeq: answer.clientSeq };
+    });
+  }
+
+  async saveIntelligenceResult(result: IntelligenceResultRecord): Promise<void> {
+    await this.db.collection('intelligence_results').doc(result.resultId).set(result);
+  }
+
+  async getIntelligenceResult(resultId: string): Promise<IntelligenceResultRecord | null> {
+    const snap = await this.db.collection('intelligence_results').doc(resultId).get();
+    return snap.exists ? (snap.data() as IntelligenceResultRecord) : null;
+  }
+
+  async listIntelligenceResults(userId?: string): Promise<IntelligenceResultRecord[]> {
+    const base = this.db.collection('intelligence_results');
+    const snap = userId
+      ? await base.where('userId', '==', userId).get()
+      : await base.limit(500).get();
+    return snap.docs
+      .map((d) => d.data() as IntelligenceResultRecord)
+      .sort((a, b) => b.completedAt.localeCompare(a.completedAt));
+  }
+
+  async listIntelligenceItemParameters(): Promise<IntelligenceItemParameter[]> {
+    const snap = await this.db.collection('intelligence_item_parameters').get();
+    return snap.docs.map((d) => d.data() as IntelligenceItemParameter);
+  }
+
+  async saveIntelligenceItemParameter(param: IntelligenceItemParameter): Promise<void> {
+    await this.db.collection('intelligence_item_parameters').doc(param.questionId).set(param);
+  }
+
+  async listIntelligenceNorms(): Promise<IntelligenceNormTable[]> {
+    const snap = await this.db.collection('intelligence_norms').get();
+    return snap.docs.map((d) => d.data() as IntelligenceNormTable);
+  }
+
+  async getQuotaSettings(): Promise<QuotaSettingsConfig | null> {
+    const snap = await this.db.collection('quota_settings').doc('default').get();
+    return snap.exists ? (snap.data() as QuotaSettingsConfig) : null;
+  }
+
+  async saveQuotaSettings(cfg: QuotaSettingsConfig): Promise<void> {
+    await this.db.collection('quota_settings').doc('default').set(cfg);
+  }
+
+  async getDailyQuotaLedger(actorKeyHash: string, dateKey: string): Promise<StoredDailyQuotaLedger | null> {
+    const snap = await this.db
+      .collection('daily_question_quotas')
+      .doc(`${dateKey}_${actorKeyHash}`)
+      .get();
+    return snap.exists ? (snap.data() as StoredDailyQuotaLedger) : null;
+  }
+
+  async consumeDailyQuotaAtomic(params: {
+    actorKeyHash: string;
+    actorType: QuotaActorType;
+    userEmail?: string;
+    dateKey: string;
+    requestedIds: string[];
+    limit: number;
+  }): Promise<ConsumeDailyQuotaOutcome> {
+    const docRef = this.db
+      .collection('daily_question_quotas')
+      .doc(`${params.dateKey}_${params.actorKeyHash}`);
+    return this.db.runTransaction(async (tx) => {
+      const snap = await tx.get(docRef);
+      const existing: StoredDailyQuotaLedger = snap.exists
+        ? (snap.data() as StoredDailyQuotaLedger)
+        : {
+            actorKeyHash: params.actorKeyHash,
+            actorType: params.actorType,
+            userEmail: params.userEmail,
+            dateKey: params.dateKey,
+            questionIds: [],
+            updatedAt: new Date().toISOString(),
+          };
+      const seen = new Set(existing.questionIds);
+      const safeLimit = Math.max(0, Math.floor(params.limit));
+      const allowedIds: string[] = [];
+      const newlyChargedIds: string[] = [];
+      const blockedIds: string[] = [];
+      const seenReq = new Set<string>();
+
+      for (const qid of params.requestedIds) {
+        if (!qid || seenReq.has(qid)) continue;
+        seenReq.add(qid);
+        if (seen.has(qid)) {
+          allowedIds.push(qid);
+        } else if (seen.size < safeLimit) {
+          seen.add(qid);
+          existing.questionIds.push(qid);
+          newlyChargedIds.push(qid);
+          allowedIds.push(qid);
+        } else {
+          blockedIds.push(qid);
+        }
+      }
+
+      if (params.userEmail && !existing.userEmail) existing.userEmail = params.userEmail;
+      existing.updatedAt = new Date().toISOString();
+      tx.set(docRef, existing);
+
+      const usedCount = existing.questionIds.length;
+      return {
+        allowedIds,
+        newlyChargedIds,
+        blockedIds,
+        usedCount,
+        remaining: Math.max(0, safeLimit - usedCount),
+      };
+    });
+  }
+
+  async listDailyQuotaLedgers(dateKey: string, limit: number = 100): Promise<StoredDailyQuotaLedger[]> {
+    const snap = await this.db
+      .collection('daily_question_quotas')
+      .where('dateKey', '==', dateKey)
+      .limit(limit)
+      .get();
+    return snap.docs
+      .map((d) => d.data() as StoredDailyQuotaLedger)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async listExamSessionsForUser(userId: string): Promise<StoredExamSession[]> {
+    const snap = await this.db
+      .collection('exam_sessions')
+      .where('userId', '==', userId)
+      .limit(30)
+      .get();
+    const out: StoredExamSession[] = [];
+    for (const doc of snap.docs) {
+      const full = await this.getExamSession(doc.id);
+      if (full) out.push(full);
+    }
+    return out.sort((a, b) => (b.startedAtMs || 0) - (a.startedAtMs || 0));
+  }
+
+  async listRecentExamSessions(limit: number = 100): Promise<StoredExamSession[]> {
+    const snap = await this.db
+      .collection('exam_sessions')
+      .orderBy('startedAtMs', 'desc')
+      .limit(limit)
+      .get();
+    const out: StoredExamSession[] = [];
+    for (const doc of snap.docs) {
+      const meta = doc.data() as StoredExamSessionMeta;
+      const ansSnap = await doc.ref.collection('answers').get();
+      const answers: Record<string, ExamAnswerRecord> = {};
+      for (const ad of ansSnap.docs) {
+        const a = ad.data() as ExamAnswerRecord;
+        answers[a.questionId] = a;
+      }
+      out.push({
+        sessionId: meta.sessionId,
+        sessionAccessToken: meta.sessionAccessToken,
+        packageId: meta.packageId,
+        packageTitle: meta.packageTitle,
+        userId: meta.userId,
+        startedAtMs: meta.startedAtMs,
+        endsAtMs: meta.endsAtMs,
+        durationSeconds: meta.durationSeconds,
+        configSnapshot: meta.configSnapshot,
+        questionBankVersion: meta.questionBankVersion,
+        questions: [],
+        publicQuestions: meta.questionRefs.map((r) => ({ id: r.questionId } as PublicExamQuestion)),
+        answers,
+        currentIndex: meta.currentIndex,
+        submitted: meta.submitted,
+        submittedAtMs: meta.submittedAtMs,
+      });
+    }
+    return out;
+  }
+
+  async savePracticeSession(session: StoredPracticeSession): Promise<void> {
+    const { answers, ...meta } = session;
+    await this.db.collection('practice_sessions').doc(session.sessionId).set(meta);
+    const entries = Object.values(answers);
+    if (entries.length > 0) {
+      const batch = this.db.batch();
+      for (const ans of entries) {
+        batch.set(
+          this.db
+            .collection('practice_sessions')
+            .doc(session.sessionId)
+            .collection('answers')
+            .doc(ans.questionId),
+          ans
+        );
+      }
+      await batch.commit();
+    }
+  }
+
+  async getPracticeSession(sessionId: string): Promise<StoredPracticeSession | null> {
+    const snap = await this.db.collection('practice_sessions').doc(sessionId).get();
+    if (!snap.exists) return null;
+    const meta = snap.data() as Omit<StoredPracticeSession, 'answers'>;
+    const ansSnap = await snap.ref.collection('answers').get();
+    const answers: Record<string, StoredPracticeSessionAnswer> = {};
+    for (const d of ansSnap.docs) {
+      const a = d.data() as StoredPracticeSessionAnswer;
+      answers[a.questionId] = a;
+    }
+    return { ...meta, answers };
+  }
+
+  async listActivePracticeSessionsForActor(actorKeyHash: string): Promise<StoredPracticeSession[]> {
+    const snap = await this.db
+      .collection('practice_sessions')
+      .where('actorKeyHash', '==', actorKeyHash)
+      .where('status', '==', 'active')
+      .limit(20)
+      .get();
+    const out: StoredPracticeSession[] = [];
+    for (const d of snap.docs) {
+      const full = await this.getPracticeSession(d.id);
+      if (full) out.push(full);
+    }
+    return out.sort((a, b) => b.updatedAtMs - a.updatedAtMs);
+  }
+
+  async listRecentPracticeSessions(limit: number = 100): Promise<StoredPracticeSession[]> {
+    const snap = await this.db
+      .collection('practice_sessions')
+      .orderBy('updatedAtMs', 'desc')
+      .limit(limit)
+      .get();
+    const out: StoredPracticeSession[] = [];
+    for (const d of snap.docs) {
+      const full = await this.getPracticeSession(d.id);
+      if (full) out.push(full);
+    }
+    return out;
+  }
+
+  async savePracticeAnswer(
+    sessionId: string,
+    answer: StoredPracticeSessionAnswer,
+    currentIndex?: number
+  ): Promise<{ saved: boolean; reason?: 'NOT_FOUND' | 'COMPLETED' | 'STALE_WRITE'; clientSeq?: number }> {
+    const sessionRef = this.db.collection('practice_sessions').doc(sessionId);
+    const ansRef = sessionRef.collection('answers').doc(answer.questionId);
+    return this.db.runTransaction(async (tx) => {
+      const sSnap = await tx.get(sessionRef);
+      if (!sSnap.exists) return { saved: false, reason: 'NOT_FOUND' as const };
+      const s = sSnap.data() as Omit<StoredPracticeSession, 'answers'>;
+      if (s.status !== 'active') return { saved: false, reason: 'COMPLETED' as const };
+      const prevSnap = await tx.get(ansRef);
+      if (prevSnap.exists) {
+        const prev = prevSnap.data() as StoredPracticeSessionAnswer;
+        if (answer.clientSeq < prev.clientSeq) {
+          return { saved: false, reason: 'STALE_WRITE' as const, clientSeq: prev.clientSeq };
+        }
+      }
+      tx.set(ansRef, answer);
+      const patch: Record<string, unknown> = { updatedAtMs: Date.now() };
+      if (typeof currentIndex === 'number' && Number.isFinite(currentIndex)) {
+        patch.currentIndex = Math.max(0, Math.min(Math.max(0, s.questionIds.length - 1), Math.round(currentIndex)));
+      }
+      tx.update(sessionRef, patch);
+      return { saved: true, clientSeq: answer.clientSeq };
+    });
+  }
+
+  async listAllUserEntitlements(): Promise<UserSubscriptionEntitlement[]> {
+    const snap = await this.db.collection('user_entitlements').limit(200).get();
+    return snap.docs.map((d) => d.data() as UserSubscriptionEntitlement);
   }
 }
 

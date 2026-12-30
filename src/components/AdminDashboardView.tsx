@@ -17,6 +17,9 @@ import type {
 } from '../types';
 import { QuestionUpdateCenter } from './QuestionUpdateCenter';
 import { OwnerControlsPanel } from './OwnerControlsPanel';
+import { AdminPaymentsPanel } from './AdminPaymentsPanel';
+import { AdminQuotaSessionsPanel } from './AdminQuotaSessionsPanel';
+import { AdminIntelligencePanel } from './AdminIntelligencePanel';
 import { authorizedFetch } from '../lib/apiClient';
 import type { PreviewPlanMode, ResolvedEntitlement } from '../lib/entitlements';
 
@@ -63,7 +66,7 @@ export function AdminDashboardView({
   onChangePreviewMode,
   onOpenStudentMode,
 }: AdminDashboardViewProps) {
-  const [tab, setTab] = useState<'overview' | 'owner' | 'updates' | 'scoring' | 'questions' | 'categories' | 'reports'>('overview');
+  const [tab, setTab] = useState<'overview' | 'owner' | 'payments' | 'quota' | 'intelligence' | 'updates' | 'scoring' | 'questions' | 'categories' | 'reports'>('overview');
   const [configDraft, setConfigDraft] = useState<ExamScoringConfig>(scoringConfig);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMessage, setConfigMessage] = useState('');
@@ -249,6 +252,9 @@ export function AdminDashboardView({
   const tabs = [
     { id: 'overview', label: 'Ringkasan' },
     ...(entitlement?.isSuperAdmin ? [{ id: 'owner' as const, label: 'Kontrol Owner & AI' }] : []),
+    { id: 'payments', label: 'Pembayaran & Langganan' },
+    { id: 'quota', label: 'Kuota & Sesi' },
+    { id: 'intelligence', label: 'Intelligence Test' },
     { id: 'updates', label: 'Pusat Pembaruan Soal' },
     { id: 'scoring', label: 'Mesin Skor' },
     { id: 'questions', label: 'Bank Soal' },
@@ -309,6 +315,16 @@ export function AdminDashboardView({
           onOpenStudentMode={onOpenStudentMode}
         />
       )}
+
+      {tab === 'payments' && (
+        <AdminPaymentsPanel isSuperAdmin={Boolean(entitlement?.isSuperAdmin)} />
+      )}
+
+      {tab === 'quota' && (
+        <AdminQuotaSessionsPanel isSuperAdmin={Boolean(entitlement?.isSuperAdmin)} />
+      )}
+
+      {tab === 'intelligence' && <AdminIntelligencePanel />}
 
       {tab === 'overview' && (
         <div className="space-y-6">

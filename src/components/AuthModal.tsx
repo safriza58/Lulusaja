@@ -5,6 +5,7 @@ import {
   signInWithEmailPassword,
   resetPasswordByEmail,
 } from '../lib/firebase';
+import { BrandLogo } from './BrandLogo';
 
 interface AuthModalProps {
   open: boolean;
@@ -95,39 +96,36 @@ export function AuthModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#10101A]/60 backdrop-blur-[2px] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-title"
     >
-      <div className="relative w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 shadow-xl">
+      <div className="relative w-full max-w-md rounded-[16px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#191927] p-6 sm:p-8 shadow-xl">
         <button
           type="button"
           onClick={onClose}
           aria-label="Tutup jendela masuk"
-          className="absolute right-4 top-4 rounded-lg p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200"
+          className="absolute right-4 top-4 rounded-[10px] p-2 text-[#606176] dark:text-[#B5B5CA] hover:bg-[#EEEBFF] dark:hover:bg-[#212134] hover:text-[#191B30] dark:hover:text-[#F5F5FA] transition-colors"
         >
           <X className="h-4 w-4" />
         </button>
 
-        <div className="flex items-center gap-2.5 mb-5">
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-navy-900 dark:bg-blue-600 text-white text-sm font-extrabold">
-            LA
-          </span>
-          <span className="font-bold text-lg text-navy-900 dark:text-white">LulusAja</span>
+        <div className="mb-6">
+          <BrandLogo size="md" />
         </div>
 
         {mode === 'main' && (
           <>
-            <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
+            <h2 id="auth-modal-title" className="font-heading text-xl font-bold text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
               Masuk ke Ruang Belajarmu
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-              Sinkronkan riwayat simulasi, Buku Kesalahan, dan progres belajar lintas perangkat menggunakan Firebase Authentication.
+            <p className="text-[14px] leading-relaxed text-[#606176] dark:text-[#B5B5CA] mb-6">
+              Sinkronkan riwayat simulasi, Buku Kesalahan, dan progres belajar lintas perangkat menggunakan akun terdaftar.
             </p>
 
             {error && (
-              <div className="mb-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+              <div className="mb-4 rounded-[10px] border border-[#DC2626]/30 bg-[#DC2626]/8 px-3.5 py-2.5 text-[13px] text-[#DC2626] dark:text-[#FCA5A5]">
                 {error}
               </div>
             )}
@@ -136,7 +134,7 @@ export function AuthModal({
               type="button"
               disabled={loading}
               onClick={handleGoogleLogin}
-              className="w-full flex items-center justify-center gap-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 px-4 py-3 text-sm font-semibold text-white transition-colors mb-3"
+              className="w-full flex items-center justify-center gap-2.5 rounded-[10px] bg-[#5145B8] hover:bg-[#4338A0] dark:bg-[#8073E5] dark:hover:bg-[#6E61D8] disabled:opacity-60 px-4 py-3 text-[14px] font-semibold text-white transition-colors mb-3"
             >
               <LogIn className="h-4 w-4" />
               {loading ? 'Menghubungkan...' : 'Masuk dengan Google'}
@@ -148,10 +146,10 @@ export function AuthModal({
                 setMode('email');
                 setError('');
               }}
-              className="w-full flex items-center justify-center gap-2.5 rounded-lg bg-navy-900 hover:bg-blue-950 px-4 py-3 text-sm font-semibold text-white transition-colors mb-3"
+              className="w-full flex items-center justify-center gap-2.5 rounded-[10px] bg-[#191B30] hover:bg-[#23253F] dark:bg-[#212134] dark:hover:bg-[#303044] px-4 py-3 text-[14px] font-semibold text-white transition-colors mb-3"
             >
               <Mail className="h-4 w-4" />
-              Masuk dengan Email & Kata Sandi
+              Masuk dengan Email &amp; Kata Sandi
             </button>
 
             <button
@@ -160,17 +158,17 @@ export function AuthModal({
                 onContinueAsGuest();
                 onClose();
               }}
-              className="w-full flex items-center justify-center gap-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 px-4 py-3 text-sm font-semibold text-slate-800 dark:text-slate-100 transition-colors mb-5"
+              className="w-full flex items-center justify-center gap-2 rounded-[10px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#10101A]/40 hover:border-[#8073E5] dark:hover:border-[#A99CFF] px-4 py-3 text-[14px] font-medium text-[#191B30] dark:text-[#F5F5FA] transition-colors mb-5"
             >
               Lanjutkan Belajar di Perangkat Ini
               <ArrowRight className="h-4 w-4" />
             </button>
 
-            <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-3.5 text-xs text-slate-600 dark:text-slate-300 space-y-1.5">
+            <div className="rounded-[12px] bg-[#F8F8FB] dark:bg-[#10101A]/60 border border-[#E5E5EE] dark:border-[#303044] p-3.5 text-[12px] text-[#606176] dark:text-[#B5B5CA]">
               <div className="flex items-start gap-2">
-                <Shield className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                <Shield className="h-4 w-4 text-[#15805D] dark:text-[#34D399] shrink-0 mt-0.5" />
                 <p>
-                  Akses pemilik platform dan peserta diverifikasi langsung melalui token Firebase Authentication. Kata sandi tidak pernah disimpan di kode aplikasi.
+                  Autentikasi akun diverifikasi aman secara langsung oleh layanan autentikasi. Kata sandi tidak pernah disimpan di kode aplikasi.
                 </p>
               </div>
             </div>
@@ -179,26 +177,26 @@ export function AuthModal({
 
         {mode === 'email' && (
           <>
-            <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
-              Masuk Email & Kata Sandi
+            <h2 id="auth-modal-title" className="font-heading text-xl font-bold text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
+              Masuk Email &amp; Kata Sandi
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
-              Gunakan kredensial Firebase Authentication terdaftar (termasuk akses Super Admin / Pemilik).
+            <p className="text-[14px] text-[#606176] dark:text-[#B5B5CA] mb-5">
+              Gunakan alamat email dan kata sandi akun terdaftar kamu.
             </p>
 
             {error && (
-              <div className="mb-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+              <div className="mb-4 rounded-[10px] border border-[#DC2626]/30 bg-[#DC2626]/8 px-3.5 py-2.5 text-[13px] text-[#DC2626] dark:text-[#FCA5A5]">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleEmailLogin} className="space-y-4">
               <div>
-                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                <label htmlFor="auth-email" className="block text-[13px] font-medium text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
                   Alamat Email
                 </label>
                 <div className="relative">
-                  <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                  <Mail className="h-4 w-4 text-[#606176] dark:text-[#B5B5CA] absolute left-3 top-3" />
                   <input
                     id="auth-email"
                     type="email"
@@ -207,16 +205,16 @@ export function AuthModal({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-[10px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#10101A]/60 pl-9 pr-3 py-2.5 text-[14px] text-[#191B30] dark:text-[#F5F5FA] placeholder:text-[#606176]/70 focus:border-[#5145B8] dark:focus:border-[#A99CFF] focus:outline-none"
                   />
                 </div>
               </div>
               <div>
-                <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                <label htmlFor="auth-password" className="block text-[13px] font-medium text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
                   Kata Sandi
                 </label>
                 <div className="relative">
-                  <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                  <Lock className="h-4 w-4 text-[#606176] dark:text-[#B5B5CA] absolute left-3 top-3" />
                   <input
                     id="auth-password"
                     type="password"
@@ -225,27 +223,27 @@ export function AuthModal({
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
-                    className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                    className="w-full rounded-[10px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#10101A]/60 pl-9 pr-3 py-2.5 text-[14px] text-[#191B30] dark:text-[#F5F5FA] placeholder:text-[#606176]/70 focus:border-[#5145B8] dark:focus:border-[#A99CFF] focus:outline-none"
                   />
                 </div>
               </div>
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-lg bg-navy-900 hover:bg-blue-900 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white"
+                className="w-full rounded-[10px] bg-[#5145B8] hover:bg-[#4338A0] dark:bg-[#8073E5] dark:hover:bg-[#6E61D8] disabled:opacity-60 px-4 py-2.5 text-[14px] font-semibold text-white transition-colors"
               >
                 {loading ? 'Memverifikasi...' : 'Masuk Sekarang'}
               </button>
             </form>
 
-            <div className="mt-4 flex items-center justify-between text-xs">
+            <div className="mt-4 flex items-center justify-between text-[13px]">
               <button
                 type="button"
                 onClick={() => {
                   setMode('main');
                   setError('');
                 }}
-                className="font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+                className="font-medium text-[#606176] dark:text-[#B5B5CA] hover:text-[#191B30] dark:hover:text-[#F5F5FA]"
               >
                 ← Pilihan lain
               </button>
@@ -257,7 +255,7 @@ export function AuthModal({
                   setError('');
                   setResetDone(false);
                 }}
-                className="font-semibold text-blue-700 dark:text-blue-400 hover:underline"
+                className="font-semibold text-[#5145B8] dark:text-[#A99CFF] hover:underline"
               >
                 Lupa kata sandi?
               </button>
@@ -267,29 +265,29 @@ export function AuthModal({
 
         {mode === 'reset' && (
           <>
-            <h2 id="auth-modal-title" className="text-xl font-bold text-navy-900 dark:text-white mb-1.5">
+            <h2 id="auth-modal-title" className="font-heading text-xl font-bold text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
               Reset Kata Sandi
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mb-5">
+            <p className="text-[14px] text-[#606176] dark:text-[#B5B5CA] mb-5">
               Masukkan email terdaftar untuk menerima tautan pengaturan ulang kata sandi.
             </p>
             {error && (
-              <div className="mb-4 rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/50 px-3.5 py-2.5 text-xs text-red-700 dark:text-red-300">
+              <div className="mb-4 rounded-[10px] border border-[#DC2626]/30 bg-[#DC2626]/8 px-3.5 py-2.5 text-[13px] text-[#DC2626] dark:text-[#FCA5A5]">
                 {error}
               </div>
             )}
             {resetDone ? (
-              <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/50 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300 mb-4">
+              <div className="rounded-[10px] border border-[#15805D]/30 bg-[#15805D]/10 px-4 py-3 text-[14px] text-[#15805D] dark:text-[#6EE7B7] mb-4">
                 Tautan reset kata sandi telah dikirim jika email terdaftar.
               </div>
             ) : (
               <form onSubmit={handleReset} className="space-y-4">
                 <div>
-                  <label htmlFor="reset-email" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                  <label htmlFor="reset-email" className="block text-[13px] font-medium text-[#191B30] dark:text-[#F5F5FA] mb-1.5">
                     Alamat Email
                   </label>
                   <div className="relative">
-                    <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
+                    <Mail className="h-4 w-4 text-[#606176] dark:text-[#B5B5CA] absolute left-3 top-3" />
                     <input
                       id="reset-email"
                       type="email"
@@ -297,14 +295,14 @@ export function AuthModal({
                       value={resetEmail}
                       onChange={(e) => setResetEmail(e.target.value)}
                       placeholder="nama@email.com"
-                      className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 pl-9 pr-3 py-2.5 text-sm focus:border-blue-600 focus:outline-none"
+                      className="w-full rounded-[10px] border border-[#E5E5EE] dark:border-[#303044] bg-[#FFFFFF] dark:bg-[#10101A]/60 pl-9 pr-3 py-2.5 text-[14px] text-[#191B30] dark:text-[#F5F5FA] placeholder:text-[#606176]/70 focus:border-[#5145B8] dark:focus:border-[#A99CFF] focus:outline-none"
                     />
                   </div>
                 </div>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white"
+                  className="w-full rounded-[10px] bg-[#5145B8] hover:bg-[#4338A0] dark:bg-[#8073E5] dark:hover:bg-[#6E61D8] disabled:opacity-60 px-4 py-2.5 text-[14px] font-semibold text-white transition-colors"
                 >
                   {loading ? 'Mengirim...' : 'Kirim Tautan Reset'}
                 </button>
@@ -313,7 +311,7 @@ export function AuthModal({
             <button
               type="button"
               onClick={() => setMode('main')}
-              className="mt-4 w-full text-center text-xs font-semibold text-slate-600 dark:text-slate-400 hover:underline"
+              className="mt-4 w-full text-center text-[13px] font-medium text-[#606176] dark:text-[#B5B5CA] hover:text-[#191B30] dark:hover:text-[#F5F5FA]"
             >
               ← Kembali ke pilihan masuk
             </button>

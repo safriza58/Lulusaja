@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Crown,
   Flag,
   Printer,
   RotateCcw,
@@ -44,13 +45,30 @@ import {
   removeExamSessionToken,
   saveExamSessionToken,
 } from '../lib/apiClient';
+import { isFull110Package, type QuotaStatusDTO } from '../lib/quota';
+import {
+  clearPendingMutation,
+  clearSessionSyncQueue,
+  enqueuePendingMutation,
+  flushPendingQueue,
+  nextClientSeq,
+  readPendingQueue,
+  type SyncVisualState,
+} from '../lib/sessionSync';
+import { SaveStatusBadge } from './SaveStatusBadge';
 
 interface CatSimulationViewProps {
   packages: ExamPackage[];
   activeConfig: ExamScoringConfig;
   selectedPackageId: string | null;
+  resumeSessionId?: string | null;
+  quota?: QuotaStatusDTO | null;
   userId: string;
   onClearSelectedPackage: () => void;
+  onClearResumeSession?: () => void;
+  onQuotaExhausted?: (quota: QuotaStatusDTO | null) => void;
+  onQuotaUpdated?: (quota: QuotaStatusDTO) => void;
+  onSessionChanged?: () => void;
   onResultCompleted: (result: ExamResultSummary) => void;
   onOpenReview: (result: ExamResultSummary) => void;
   onNavigate: (view: AppView) => void;
@@ -62,8 +80,13 @@ export function CatSimulationView({
   packages,
   activeConfig,
   selectedPackageId,
-  userId,
+  resumeSessionId,
+  quota,
   onClearSelectedPackage,
+  onClearResumeSession,
+  onQuotaExhausted,
+  onQuotaUpdated,
+  onSessionChanged,
   onResultCompleted,
   onOpenReview,
   onNavigate,
@@ -76,10 +99,36 @@ export function CatSimulationView({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<ExamResultSummary | null>(null);
-  const [savingStatus, setSavingStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const [savingStatus, setSavingStatus] = useState<SyncVisualState>('idle');
   const questionEnterRef = useRef<number>(Date.now());
-  const answerSeqRef = useRef<Map<string, number>>(new Map());
   const autoSubmittedRef = useRef(false);
+
+  const sendExamMutation = useCallback(
+    async (sessionId: string, payload: Record<string, unknown>): Promise<boolean> => {
+      const sessionToken = getExamSessionToken(sessionId);
+      const res = await authorizedFetch(
+        '/api/exam/save',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        },
+        sessionToken
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (typeof data.serverNowMs === 'number') {
+          setServerOffsetMs(data.serverNowMs - Date.now());
+        }
+        return true;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (data.expired) {
+        return true;
+      }
+      return false;
+    },
+    []
+  );
 
   const startPackage = useCallback(
     async (packageId: string) => {
@@ -92,26 +141,72 @@ export function CatSimulationView({
           method: 'POST',
           body: JSON.stringify({ packageId }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 403 && data.code === 'DAILY_QUOTA_EXHAUSTED') {
+          if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
+          onQuotaExhausted?.((data.quota as QuotaStatusDTO) ?? quota ?? null);
+          return;
+        }
+        if (res.status === 403 && data.code === 'PREMIUM_REQUIRED') {
+          setError(data.error || 'Simulasi penuh 110 soal hanya tersedia untuk paket Premium.');
+          return;
+        }
         if (!res.ok) throw new Error(data.error || 'Gagal memulai sesi CAT.');
         const s = data.session as ExamSessionState & { serverNowMs: number };
         if (data.sessionToken) saveExamSessionToken(s.sessionId, String(data.sessionToken));
+        if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
         setServerOffsetMs(s.serverNowMs - Date.now());
         setSession(s);
+        setSavingStatus('saved');
         localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, s.sessionId);
         questionEnterRef.current = Date.now();
         setRemainingSeconds(Math.max(0, Math.round((s.endsAtMs - s.serverNowMs) / 1000)));
+        onSessionChanged?.();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Gagal memulai simulasi CAT.');
       } finally {
         setLoading(false);
       }
     },
-    [userId]
+    [onQuotaExhausted, onQuotaUpdated, onSessionChanged, quota]
   );
 
-  // Resume active session after accidental refresh
+  const restoreSessionById = useCallback(async (targetId: string) => {
+    try {
+      const sessionToken = getExamSessionToken(targetId);
+      const res = await authorizedFetch(`/api/exam/session/${encodeURIComponent(targetId)}`, {}, sessionToken);
+      if (!res.ok) {
+        localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+        removeExamSessionToken(targetId);
+        return;
+      }
+      const data = await res.json();
+      const s = data.session as ExamSessionState & { serverNowMs: number };
+      if (s.submitted && data.result) {
+        localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+        removeExamSessionToken(targetId);
+        clearSessionSyncQueue(`cat:${targetId}`);
+        setResult(data.result);
+        onSessionChanged?.();
+        return;
+      }
+      localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, s.sessionId);
+      setServerOffsetMs(s.serverNowMs - Date.now());
+      setSession(s);
+      setSavingStatus(readPendingQueue(`cat:${s.sessionId}`).length > 0 ? 'offline' : 'saved');
+      setRemainingSeconds(Math.max(0, Math.round((s.endsAtMs - s.serverNowMs) / 1000)));
+    } catch {
+      // Keep local queue intact when offline so user can retry on reconnect
+    }
+  }, [onSessionChanged]);
+
+  // Resume active session after refresh or explicit dashboard resume click
   useEffect(() => {
+    if (resumeSessionId) {
+      restoreSessionById(resumeSessionId);
+      onClearResumeSession?.();
+      return;
+    }
     if (selectedPackageId) {
       startPackage(selectedPackageId);
       onClearSelectedPackage();
@@ -119,43 +214,48 @@ export function CatSimulationView({
     }
     const savedId = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
     if (!savedId) return;
-    let active = true;
-    (async () => {
-      try {
-        const sessionToken = getExamSessionToken(savedId);
-        const res = await authorizedFetch(`/api/exam/session/${savedId}`, {}, sessionToken);
-        if (!res.ok) {
-          localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
-          removeExamSessionToken(savedId);
-          return;
-        }
-        const data = await res.json();
-        if (!active) return;
-        const s = data.session as ExamSessionState & { serverNowMs: number };
-        if (s.submitted && data.result) {
-          localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
-          removeExamSessionToken(savedId);
-          setResult(data.result);
-          return;
-        }
-        setServerOffsetMs(s.serverNowMs - Date.now());
-        setSession(s);
-        setRemainingSeconds(Math.max(0, Math.round((s.endsAtMs - s.serverNowMs) / 1000)));
-      } catch {
-        localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
-        removeExamSessionToken(savedId);
+    restoreSessionById(savedId);
+  }, [resumeSessionId, selectedPackageId, startPackage, restoreSessionById, onClearResumeSession, onClearSelectedPackage]);
+
+  // Flush queued offline mutations on reconnect, focus, and interval
+  useEffect(() => {
+    if (!session || session.submitted) return;
+    const tryFlush = async () => {
+      const pending = readPendingQueue(`cat:${session.sessionId}`);
+      if (pending.length === 0) return;
+      if (!navigator.onLine) {
+        setSavingStatus('offline');
+        return;
       }
-    })();
-    return () => {
-      active = false;
+      setSavingStatus('saving');
+      const outcome = await flushPendingQueue(`cat:${session.sessionId}`, async (item) => {
+        const ok = await sendExamMutation(session.sessionId, item.payload);
+        return { ok };
+      });
+      setSavingStatus(outcome.remaining > 0 ? 'offline' : 'saved');
     };
-  }, [selectedPackageId, startPackage, onClearSelectedPackage]);
+    window.addEventListener('online', tryFlush);
+    document.addEventListener('visibilitychange', tryFlush);
+    const interval = window.setInterval(tryFlush, 8000);
+    return () => {
+      window.removeEventListener('online', tryFlush);
+      document.removeEventListener('visibilitychange', tryFlush);
+      window.clearInterval(interval);
+    };
+  }, [session, sendExamMutation]);
 
   const handleSubmitExam = useCallback(async () => {
     if (!session || submitting) return;
     setSubmitting(true);
     setConfirmOpen(false);
     try {
+      // Attempt best-effort flush of any pending offline mutations before final submit
+      if (readPendingQueue(`cat:${session.sessionId}`).length > 0 && navigator.onLine) {
+        await flushPendingQueue(`cat:${session.sessionId}`, async (item) => {
+          const ok = await sendExamMutation(session.sessionId, item.payload);
+          return { ok };
+        });
+      }
       const sessionToken = getExamSessionToken(session.sessionId);
       const res = await authorizedFetch(
         '/api/exam/submit',
@@ -169,15 +269,17 @@ export function CatSimulationView({
       if (!res.ok) throw new Error(data.error || 'Gagal mengumpulkan ujian.');
       localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
       removeExamSessionToken(session.sessionId);
+      clearSessionSyncQueue(`cat:${session.sessionId}`);
       setSession(null);
       setResult(data.result);
       onResultCompleted(data.result);
+      onSessionChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengumpulkan ujian.');
     } finally {
       setSubmitting(false);
     }
-  }, [session, submitting, onResultCompleted]);
+  }, [session, submitting, onResultCompleted, onSessionChanged, sendExamMutation]);
 
   // Server-authoritative countdown ticker
   useEffect(() => {
@@ -194,6 +296,24 @@ export function CatSimulationView({
     return () => window.clearInterval(timer);
   }, [session, serverOffsetMs, handleSubmitExam]);
 
+  function navigateQuestion(nextIndex: number) {
+    if (!session) return;
+    const bounded = Math.max(0, Math.min(session.questions.length - 1, nextIndex));
+    questionEnterRef.current = Date.now();
+    setSession((s) => (s ? { ...s, currentIndex: bounded } : s));
+    const sessionToken = getExamSessionToken(session.sessionId);
+    authorizedFetch(
+      '/api/exam/save',
+      {
+        method: 'POST',
+        body: JSON.stringify({ sessionId: session.sessionId, currentIndex: bounded }),
+      },
+      sessionToken
+    ).catch(() => {
+      // Non-blocking navigation save
+    });
+  }
+
   async function persistAnswer(
     questionId: string,
     selectedKey: OptionKey | null,
@@ -203,14 +323,15 @@ export function CatSimulationView({
     if (!session) return;
     const deltaSeconds = Math.max(0, Math.round((Date.now() - questionEnterRef.current) / 1000));
     const prevSpent = session.answers[questionId]?.timeSpentSeconds ?? 0;
+    const savedAtMs = Date.now();
     const newAnswer: ExamAnswerRecord = {
       questionId,
       selectedKey,
       uncertain,
       timeSpentSeconds: prevSpent + deltaSeconds,
-      savedAt: new Date().toISOString(),
+      savedAt: new Date(savedAtMs).toISOString(),
     };
-    questionEnterRef.current = Date.now();
+    questionEnterRef.current = savedAtMs;
 
     setSession((prev) =>
       prev
@@ -222,42 +343,45 @@ export function CatSimulationView({
         : prev
     );
 
+    const sessionKey = `cat:${session.sessionId}`;
+    const clientSeq = nextClientSeq(sessionKey);
+    const payload = {
+      sessionId: session.sessionId,
+      questionId,
+      selectedKey,
+      uncertain,
+      timeSpentSeconds: newAnswer.timeSpentSeconds,
+      currentIndex: nextIndex ?? session.currentIndex,
+      clientSeq,
+      savedAtMs,
+    };
+    const mutationId = `ans:${questionId}`;
+
+    enqueuePendingMutation({
+      id: mutationId,
+      sessionKey,
+      endpoint: '/api/exam/save',
+      clientSeq,
+      payload,
+      queuedAtMs: savedAtMs,
+    });
+
+    if (!navigator.onLine) {
+      setSavingStatus('offline');
+      return;
+    }
+
     setSavingStatus('saving');
     try {
-      const nextSeq = (answerSeqRef.current.get(questionId) ?? 0) + 1;
-      answerSeqRef.current.set(questionId, nextSeq);
-      const savedAtMs = Date.now();
-      const sessionToken = getExamSessionToken(session.sessionId);
-      const res = await authorizedFetch(
-        '/api/exam/save',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            sessionId: session.sessionId,
-            questionId,
-            selectedKey,
-            uncertain,
-            timeSpentSeconds: newAnswer.timeSpentSeconds,
-            currentIndex: nextIndex ?? session.currentIndex,
-            clientSeq: nextSeq,
-            savedAtMs,
-          }),
-        },
-        sessionToken
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setServerOffsetMs(data.serverNowMs - Date.now());
-        setSavingStatus('saved');
+      const ok = await sendExamMutation(session.sessionId, payload);
+      if (ok) {
+        clearPendingMutation(sessionKey, mutationId, clientSeq);
+        setSavingStatus(readPendingQueue(sessionKey).length > 0 ? 'offline' : 'saved');
       } else {
-        const data = await res.json().catch(() => ({}));
-        if (data.expired) {
-          handleSubmitExam();
-        }
-        setSavingStatus('idle');
+        setSavingStatus('offline');
       }
     } catch {
-      setSavingStatus('idle');
+      setSavingStatus('offline');
     }
   }
 
@@ -529,12 +653,12 @@ export function CatSimulationView({
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Simulasi CAT · {session.packageTitle}
             </p>
-            <div className="flex items-center gap-3 mt-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
+            <div className="flex flex-wrap items-center gap-3 mt-1 text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
               <span>Terjawab: {answeredCount}/{session.questions.length}</span>
               <span>·</span>
               <span>Ragu-ragu: {uncertainCount}</span>
               <span>·</span>
-              <span>{savingStatus === 'saving' ? 'Menyimpan...' : 'Tersimpan otomatis'}</span>
+              <SaveStatusBadge status={savingStatus} className="font-sans" />
             </div>
           </div>
 
@@ -650,10 +774,7 @@ export function CatSimulationView({
               <button
                 type="button"
                 disabled={session.currentIndex === 0}
-                onClick={() => {
-                  questionEnterRef.current = Date.now();
-                  setSession((s) => (s ? { ...s, currentIndex: Math.max(0, s.currentIndex - 1) } : s));
-                }}
+                onClick={() => navigateQuestion(session.currentIndex - 1)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-sm font-medium disabled:opacity-40"
               >
                 <ChevronLeft className="h-4 w-4" />
@@ -682,12 +803,7 @@ export function CatSimulationView({
               <button
                 type="button"
                 disabled={session.currentIndex >= session.questions.length - 1}
-                onClick={() => {
-                  questionEnterRef.current = Date.now();
-                  setSession((s) =>
-                    s ? { ...s, currentIndex: Math.min(s.questions.length - 1, s.currentIndex + 1) } : s
-                  );
-                }}
+                onClick={() => navigateQuestion(session.currentIndex + 1)}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-40"
               >
                 Berikutnya
@@ -717,10 +833,7 @@ export function CatSimulationView({
                   <button
                     key={item.id}
                     type="button"
-                    onClick={() => {
-                      questionEnterRef.current = Date.now();
-                      setSession((s) => (s ? { ...s, currentIndex: idx } : s));
-                    }}
+                    onClick={() => navigateQuestion(idx)}
                     className={`h-10 rounded-lg border text-xs font-mono font-bold tabular-nums transition-colors ${cls}`}
                   >
                     {idx + 1}
@@ -816,35 +929,69 @@ export function CatSimulationView({
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {packages.map((pkg) => (
-          <div
-            key={pkg.id}
-            className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col justify-between"
-          >
-            <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">
-                {pkg.type} · {pkg.categoryFocus} · {pkg.isPremium ? 'Paket Premium' : 'Terbuka Gratis'}
-              </p>
-              <h2 className="text-lg font-bold text-navy-900 dark:text-white mb-2">{pkg.title}</h2>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
-                {pkg.description}
-              </p>
+        {packages.map((pkg) => {
+          const isFull110 = isFull110Package(pkg.id, pkg.questionCount);
+          const isFreeUser = quota ? !quota.isUnlimited : false;
+          const lockedByPlan = isFreeUser && (pkg.isPremium || isFull110);
+          const willBeCapped =
+            isFreeUser &&
+            !lockedByPlan &&
+            pkg.questionCount > (quota?.remaining ?? 10);
+
+          return (
+            <div
+              key={pkg.id}
+              className="rounded-2xl border border-[#E5E5EE] dark:border-[#303044] bg-white dark:bg-[#191927] p-6 flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {pkg.type} · {pkg.categoryFocus}
+                  </p>
+                  {(pkg.isPremium || isFull110) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#5145B8] px-2.5 py-0.5 text-[10px] font-bold text-[#F2D59B]">
+                      <Crown className="h-3 w-3 text-[#D4AF6A]" />
+                      {isFull110 ? 'Khusus Premium (110 Soal)' : 'Premium'}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-lg font-bold text-navy-900 dark:text-white mb-2">{pkg.title}</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-3">
+                  {pkg.description}
+                </p>
+                {willBeCapped && (
+                  <p className="text-xs font-medium text-[#B45309] dark:text-[#FBBF24] mb-3">
+                    Versi gratis menyesuaikan sisa kuota hari ini ({quota?.remaining ?? 10} dari {quota?.limit ?? 10} soal).
+                  </p>
+                )}
+              </div>
+              <div className="pt-4 border-t border-slate-100 dark:border-[#303044] flex items-center justify-between gap-4">
+                <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  {pkg.questionCount} soal · {pkg.durationMinutes} menit
+                </span>
+                {lockedByPlan ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('pricing')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#5145B8] hover:bg-[#4338A0] px-4 py-2 text-xs font-semibold text-white transition-colors"
+                  >
+                    <Crown className="h-3.5 w-3.5 text-[#D4AF6A]" />
+                    Upgrade ke Premium
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => startPackage(pkg.id)}
+                    className="rounded-lg bg-[#5145B8] hover:bg-[#4338A0] disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white transition-colors"
+                  >
+                    {loading ? 'Menyiapkan...' : 'Mulai Simulasi'}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
-              <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                {pkg.questionCount} soal · {pkg.durationMinutes} menit
-              </span>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => startPackage(pkg.id)}
-                className="rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 px-4 py-2 text-xs font-semibold text-white transition-colors"
-              >
-                {loading ? 'Menyiapkan...' : 'Mulai Simulasi'}
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

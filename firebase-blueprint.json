@@ -317,6 +317,54 @@
     },
     "/distributed_locks/{jobName}": {
       "description": "Lock terdistribusi ber-TTL untuk mencegah eksekusi job ganda (server-only)."
+    },
+    "/intelligence_tests/{testId}": {
+      "description": "Metadata instrumen LulusAja Intelligence Test, konfigurasi durasi, dan validation gates IQ (server-managed)."
+    },
+    "/intelligence_domains/{domainId}": {
+      "description": "Definisi lima domain kognitif (logical, numerical, verbal, visual, memory) beserta target proporsi."
+    },
+    "/intelligence_questions/{questionId}": {
+      "description": "Butir soal Intelligence Test beserta kunci jawaban, pembahasan, spesifikasi SVG/memori, versi, dan status validasi (STRICT server-only)."
+    },
+    "/intelligence_options/{optionId}": {
+      "description": "Pilihan jawaban ter-normalisasi untuk setiap butir soal Intelligence Test (STRICT server-only)."
+    },
+    "/intelligence_attempts/{attemptId}": {
+      "description": "Sesi pengerjaan Intelligence Test dengan timer server-authoritative dan snapshot versi soal (STRICT server-only)."
+    },
+    "/intelligence_attempts/{attemptId}/responses/{questionId}": {
+      "description": "Jawaban peserta per butir soal dengan clientSeq monotonic guard pencegah race overwrite (STRICT server-only)."
+    },
+    "/intelligence_responses/{responseId}": {
+      "description": "Koleksi cadangan respons terpisah untuk agregasi kalibrasi psikometrik (STRICT server-only)."
+    },
+    "/intelligence_results/{resultId}": {
+      "description": "Laporan hasil akhir Intelligence Test immutable (skor mentah, profil domain, analisis deskriptif, status IRT/IQ nonaktif sampai tervalidasi; owner/admin read)."
+    },
+    "/intelligence_item_parameters/{questionId}": {
+      "description": "Parameter empiris IRT 2PL (a, b, SE, sampleSize) — null/uncalibrated sampai studi empiris selesai (STRICT server-only)."
+    },
+    "/intelligence_norms/{normId}": {
+      "description": "Tabel norma populasi standar untuk konversi IQ 100+15Z — nonaktif sampai seluruh 6 validation gates disetujui (STRICT server-only)."
+    },
+    "/intelligence_test_versions/{versionId}": {
+      "description": "Riwayat versi blueprint instrumen Intelligence Test untuk menjaga konsistensi perbandingan lintas waktu (admin/server read)."
+    },
+    "/daily_question_quotas/{quotaDocId}": {
+      "description": "Ledger atomik kuota soal gratis harian per pengguna/sesi anonim dengan reset 00.00 WIB Asia/Jakarta (STRICT server-only)."
+    },
+    "/quota_settings/{settingId}": {
+      "description": "Konfigurasi batas kuota soal gratis harian & simulasi gratis yang dikelola admin (STRICT server-only)."
+    },
+    "/practice_sessions/{sessionId}": {
+      "description": "Metadata sesi latihan soal & tes diagnostik persisten lintas refresh/tab (STRICT server-only)."
+    },
+    "/practice_sessions/{sessionId}/answers/{questionId}": {
+      "description": "Jawaban & penanda ragu-ragu sesi latihan/diagnostik per soal dengan monotonic clientSeq guard (STRICT server-only)."
+    },
+    "/user_entitlements/{userId}": {
+      "description": "Hak langganan aktif hasil verifikasi pembayaran/admin (STRICT server-only)."
     }
   }
 }

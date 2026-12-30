@@ -1,13 +1,14 @@
 import { auth } from './firebase';
 
 const SESSION_TOKENS_KEY = 'lulusaja_exam_session_tokens_v1';
+const ANON_SESSION_KEY = 'lulusaja_anon_session_token_v1';
 
 export function saveExamSessionToken(sessionId: string, token: string): void {
   try {
-    const raw = sessionStorage.getItem(SESSION_TOKENS_KEY);
+    const raw = localStorage.getItem(SESSION_TOKENS_KEY);
     const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
     map[sessionId] = token;
-    sessionStorage.setItem(SESSION_TOKENS_KEY, JSON.stringify(map));
+    localStorage.setItem(SESSION_TOKENS_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage quota issues in private browsing
   }
@@ -15,7 +16,7 @@ export function saveExamSessionToken(sessionId: string, token: string): void {
 
 export function getExamSessionToken(sessionId: string): string | null {
   try {
-    const raw = sessionStorage.getItem(SESSION_TOKENS_KEY);
+    const raw = localStorage.getItem(SESSION_TOKENS_KEY) ?? sessionStorage.getItem(SESSION_TOKENS_KEY);
     if (!raw) return null;
     const map = JSON.parse(raw) as Record<string, string>;
     return map[sessionId] || null;
@@ -26,18 +27,36 @@ export function getExamSessionToken(sessionId: string): string | null {
 
 export function removeExamSessionToken(sessionId: string): void {
   try {
-    const raw = sessionStorage.getItem(SESSION_TOKENS_KEY);
+    const raw = localStorage.getItem(SESSION_TOKENS_KEY);
     if (!raw) return;
     const map = JSON.parse(raw) as Record<string, string>;
     delete map[sessionId];
-    sessionStorage.setItem(SESSION_TOKENS_KEY, JSON.stringify(map));
+    localStorage.setItem(SESSION_TOKENS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore
+  }
+}
+
+export function getAnonSessionToken(): string | null {
+  try {
+    return localStorage.getItem(ANON_SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveAnonSessionToken(token: string): void {
+  if (!token || typeof token !== 'string') return;
+  try {
+    localStorage.setItem(ANON_SESSION_KEY, token);
   } catch {
     // Ignore
   }
 }
 
 /**
- * Returns HTTP headers with the active Firebase ID token (when signed in)
+ * Returns HTTP headers with the active Firebase ID token (when signed in),
+ * anonymous server session token (for guest quota/session consistency),
  * and optional exam session access token (for guest CAT session ownership).
  */
 export async function buildAuthHeaders(extra?: Record<string, string>): Promise<Record<string, string>> {
@@ -45,6 +64,10 @@ export async function buildAuthHeaders(extra?: Record<string, string>): Promise<
     'Content-Type': 'application/json',
     ...extra,
   };
+  const anonToken = getAnonSessionToken();
+  if (anonToken) {
+    headers['x-anon-session'] = anonToken;
+  }
   const currentUser = auth.currentUser;
   if (currentUser) {
     try {
@@ -70,5 +93,10 @@ export async function authorizedFetch(
     ...baseHeaders,
     ...(init.headers as Record<string, string> | undefined),
   };
-  return fetch(input, { ...init, headers: mergedHeaders });
+  const res = await fetch(input, { ...init, headers: mergedHeaders });
+  const returnedAnon = res.headers.get('x-anon-session');
+  if (returnedAnon && returnedAnon.length >= 16) {
+    saveAnonSessionToken(returnedAnon);
+  }
+  return res;
 }
