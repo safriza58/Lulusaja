@@ -1,6 +1,9 @@
 import type { Question, SourceReference } from '../types.ts';
 import { INITIAL_QUESTIONS } from './questionBank.ts';
 import { BATCH_2026_2027_QUESTIONS } from './batch2026.ts';
+import { TWK_BANK_500_EXPANSION } from './twkBank500.ts';
+import { TIU_BANK_500_EXPANSION } from './tiuBank500.ts';
+import { TKP_BANK_500_EXPANSION } from './tkpBank500.ts';
 
 const REF_321_2024: SourceReference = {
   title: 'KepmenPANRB No. 321 Tahun 2024 tentang Nilai Ambang Batas SKD CPNS TA 2024',
@@ -57,4 +60,7 @@ function enrichLegacyQuestion(q: Question): Question {
 export const ENRICHED_INITIAL_QUESTIONS: Question[] = [
   ...BATCH_2026_2027_QUESTIONS,
   ...INITIAL_QUESTIONS.map(enrichLegacyQuestion),
+  ...TWK_BANK_500_EXPANSION,
+  ...TIU_BANK_500_EXPANSION,
+  ...TKP_BANK_500_EXPANSION,
 ];

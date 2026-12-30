@@ -781,3 +781,127 @@ export function buildSmartLearningSchedule(params: {
   }
   return schedule;
 }
+
+export interface PracticeBatchSelection {
+  questionIds: string[];
+  exhaustedPoolReset: boolean;
+  remainingUnseenCount: number;
+}
+
+/**
+ * Selects a balanced practice batch across subcategories/difficulties that guarantees:
+ * 1) Unseen questions (not in completedHistoryIds) are always chosen first.
+ * 2) When repeating after finishing a session, the newly generated batch NEVER repeats questions
+ *    from lastCompletedBatchIds unless the total eligible pool itself is <= batchSize.
+ * 3) If all eligible questions have been seen in the current cycle, resets cleanly around lastCompletedBatchIds.
+ */
+export function selectPracticeRoundBatch(params: {
+  eligibleQuestions: Question[];
+  batchSize: number | 'ALL';
+  completedHistoryIds: string[];
+  lastCompletedBatchIds: string[];
+}): PracticeBatchSelection {
+  const { eligibleQuestions, batchSize, completedHistoryIds, lastCompletedBatchIds } = params;
+  if (eligibleQuestions.length === 0) {
+    return { questionIds: [], exhaustedPoolReset: false, remainingUnseenCount: 0 };
+  }
+
+  if (batchSize === 'ALL') {
+    return {
+      questionIds: eligibleQuestions.map((q) => q.id),
+      exhaustedPoolReset: false,
+      remainingUnseenCount: 0,
+    };
+  }
+
+  const targetCount = Math.max(1, Math.min(batchSize, eligibleQuestions.length));
+  const completedSet = new Set(completedHistoryIds);
+  const lastBatchSet = new Set(lastCompletedBatchIds);
+
+  const pickBalanced = (candidates: Question[], limit: number): Question[] => {
+    if (candidates.length <= limit) return [...candidates];
+    const buckets = new Map<string, Question[]>();
+    for (const q of candidates) {
+      const key = `${q.category}::${q.subcategory}`;
+      const list = buckets.get(key) || [];
+      list.push(q);
+      buckets.set(key, list);
+    }
+    const keys = Array.from(buckets.keys());
+    const chosen: Question[] = [];
+    const chosenIds = new Set<string>();
+    let roundIdx = 0;
+    while (chosen.length < limit) {
+      let progressed = false;
+      for (const k of keys) {
+        if (chosen.length >= limit) break;
+        const arr = buckets.get(k)!;
+        if (roundIdx < arr.length) {
+          const item = arr[roundIdx];
+          if (!chosenIds.has(item.id)) {
+            chosen.push(item);
+            chosenIds.add(item.id);
+          }
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+      roundIdx += 1;
+    }
+    return chosen;
+  };
+
+  // Strict priority 1: unseen in current history AND not in just-completed batch
+  const strictUnseen = eligibleQuestions.filter(
+    (q) => !completedSet.has(q.id) && !lastBatchSet.has(q.id)
+  );
+
+  if (strictUnseen.length >= targetCount) {
+    const picked = pickBalanced(strictUnseen, targetCount);
+    const totalUnseenNow = eligibleQuestions.filter((q) => !completedSet.has(q.id)).length;
+    return {
+      questionIds: picked.map((q) => q.id),
+      exhaustedPoolReset: false,
+      remainingUnseenCount: Math.max(0, totalUnseenNow - picked.length),
+    };
+  }
+
+  // Priority 2: take any remaining unseen questions, then wrap cycle cleanly excluding lastCompletedBatchIds
+  const pickedList: Question[] = [...strictUnseen];
+  const pickedIds = new Set(pickedList.map((q) => q.id));
+
+  const fallbackPoolDifferentFromLast = eligibleQuestions.filter(
+    (q) => !pickedIds.has(q.id) && !lastBatchSet.has(q.id)
+  );
+  const need = targetCount - pickedList.length;
+  if (need > 0 && fallbackPoolDifferentFromLast.length > 0) {
+    const fill = pickBalanced(fallbackPoolDifferentFromLast, need);
+    for (const q of fill) {
+      pickedList.push(q);
+      pickedIds.add(q.id);
+    }
+  }
+
+  // Priority 3: only if eligibleQuestions.length < targetCount + lastCompletedBatchIds (very narrow filter),
+  // top up from remaining candidates so batchSize is still met without duplicate IDs
+  const finalNeed = targetCount - pickedList.length;
+  if (finalNeed > 0) {
+    const tail = eligibleQuestions.filter((q) => !pickedIds.has(q.id));
+    for (const q of pickBalanced(tail, finalNeed)) {
+      pickedList.push(q);
+      pickedIds.add(q.id);
+    }
+  }
+
+  const exhaustedReset = strictUnseen.length < targetCount;
+  const remainingAfterReset = exhaustedReset
+    ? Math.max(0, eligibleQuestions.length - pickedList.length)
+    : Math.max(0, strictUnseen.length - pickedList.length);
+
+  return {
+    questionIds: pickedList.map((q) => q.id),
+    exhaustedPoolReset: exhaustedReset,
+    remainingUnseenCount: remainingAfterReset,
+  };
+}
+

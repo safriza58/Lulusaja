@@ -238,16 +238,16 @@ export function AppShell({
         onClick={() => handleSelectItem(item)}
         className={`w-full flex items-center justify-between gap-2.5 rounded-[10px] px-3 ${
           compact ? 'py-1.5 text-[13px]' : 'py-2 text-[14px]'
-        } font-medium transition-colors whitespace-nowrap ${
+        } transition-all whitespace-nowrap ${
           active
-            ? 'bg-[#F0FDFA] text-[#0F766E] dark:bg-[#2DD4BF]/15 dark:text-[#2DD4BF]'
-            : 'text-[#334155] dark:text-[#CBD5E1] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
+            ? 'bg-[#F0FDFA] text-[#0F766E] font-semibold ring-1 ring-[#0F766E]/20 shadow-[0_1px_2px_rgba(15,118,110,0.06)] dark:bg-[#14B8A6]/15 dark:text-[#2DD4BF] dark:ring-[#2DD4BF]/25'
+            : 'font-medium text-[#334155] dark:text-[#CBD5E1] hover:bg-[#F1F5F9] dark:hover:bg-[#1E293B] hover:text-[#0F172A] dark:hover:text-[#F8FAFC]'
         }`}
       >
         <span className="flex items-center gap-2.5 min-w-0">
           <Icon
             className={`shrink-0 ${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'} ${
-              active ? 'text-[#0F766E] dark:text-[#2DD4BF]' : 'text-[#475569] dark:text-[#94A3B8]'
+              active ? 'text-[#0F766E] dark:text-[#2DD4BF]' : 'text-[#64748B] dark:text-[#94A3B8]'
             }`}
           />
           <span className="truncate">{item.label}</span>
@@ -377,11 +377,11 @@ export function AppShell({
             {renderNavContent()}
           </nav>
 
-          <div className="border-t border-[#E2E8F0] dark:border-[#273244] px-4 py-3.5">
-            <div className="flex items-center gap-3">
+          <div className="border-t border-[#E2E8F0] dark:border-[#273244] p-3">
+            <div className="flex items-center gap-3 rounded-[12px] border border-[#E2E8F0]/80 dark:border-[#273244] bg-[#F8FAFC]/80 dark:bg-[#0B1120]/60 px-3 py-2.5">
               <div
                 aria-hidden="true"
-                className="h-9 w-9 rounded-full bg-[#F0FDFA] dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] flex items-center justify-center text-[12px] font-bold tracking-wide shrink-0"
+                className="h-9 w-9 rounded-full bg-[#F0FDFA] dark:bg-[#2DD4BF]/15 text-[#0F766E] dark:text-[#2DD4BF] ring-1 ring-[#0F766E]/20 dark:ring-[#2DD4BF]/25 flex items-center justify-center text-[12px] font-bold tracking-wide shrink-0"
               >
                 {initials}
               </div>
@@ -389,7 +389,7 @@ export function AppShell({
                 <p className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
                   {profile.displayName}
                 </p>
-                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] truncate">
+                <p className="text-[11px] font-medium text-[#64748B] dark:text-[#94A3B8] truncate">
                   {profile.isGuest ? 'Mode Belajar Tamu' : profile.role.replace(/_/g, ' ')}
                 </p>
               </div>

@@ -151,9 +151,11 @@ test('V4.2 #5: unauthorized subscription bypass and confidential answer leakage 
   assert.equal('detailedExplanation' in publicQuestion, false);
   assert.equal(publicQuestion.options.every((o) => !('score' in o) && !('explanation' in o)), true);
 
-  // Shortfall validation rejects 110-question package when verified unique pool < 110
+  // Full 540-question pool satisfies 110-question SKD package without duplication; small slice (<110) rejects shortfall
   const full110 = INITIAL_EXAM_PACKAGES.find((p) => p.id === 'pkg-full-skd-ref')!;
-  const check = validatePackageCategoryCounts(full110, examPool);
+  const checkFull = validatePackageCategoryCounts(full110, examPool);
+  assert.equal(checkFull.valid, true);
+  const check = validatePackageCategoryCounts(full110, examPool.slice(0, 60));
   assert.equal(check.valid, false);
   assert.ok(check.shortfallByCategory.TWK > 0 || check.shortfallByCategory.TIU > 0 || check.shortfallByCategory.TKP > 0);
 });

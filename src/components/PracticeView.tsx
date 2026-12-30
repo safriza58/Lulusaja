@@ -12,8 +12,10 @@ import {
   Lightbulb,
   Maximize2,
   Minimize2,
+  RefreshCw,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -40,6 +42,7 @@ import {
 import { MathFormula } from './MathFormula';
 import { QuestionDiagram } from './QuestionDiagram';
 import { SaveStatusBadge } from './SaveStatusBadge';
+import { selectPracticeRoundBatch } from '../lib/learningEngine';
 
 interface PracticeViewProps {
   questions: Question[];
@@ -63,6 +66,122 @@ interface PracticeViewProps {
 }
 
 const ACTIVE_PRACTICE_SESSION_KEY = 'lulusaja_active_practice_session_id';
+const PRACTICE_WORKSPACE_KEY = 'lulusaja_practice_workspace_v1';
+
+type PracticeBatchSize = 10 | 15 | 20 | 30 | 'ALL';
+
+interface PracticeWorkspaceState {
+  roundNumber: number;
+  batchSize: PracticeBatchSize;
+  sessionQuestionIds: string[];
+  completedHistoryIds: string[];
+  lastCompletedBatchIds: string[];
+  selectedInRound: Record<string, OptionKey>;
+  retryingInRound: Record<string, boolean>;
+  currentIndex: number;
+  currentQuestionId: string | null;
+  categoryFilter: 'ALL' | ExamCategory;
+  preset: PracticePreset;
+  curriculumFilter: 'ALL' | CurriculumVersion;
+  difficultyFilter: string;
+  statusFilter: 'ALL' | 'unanswered' | 'wrong' | 'bookmarked' | 'hots' | 'visual';
+  eliminatedMap: Record<string, OptionKey[]>;
+  flaggedMap: Record<string, boolean>;
+  focusActive: boolean;
+}
+
+function readPracticeWorkspace(): PracticeWorkspaceState | null {
+  try {
+    const raw = localStorage.getItem(PRACTICE_WORKSPACE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PracticeWorkspaceState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return {
+      roundNumber: typeof parsed.roundNumber === 'number' && parsed.roundNumber >= 1 ? parsed.roundNumber : 1,
+      batchSize:
+        parsed.batchSize === 10 ||
+        parsed.batchSize === 15 ||
+        parsed.batchSize === 20 ||
+        parsed.batchSize === 30 ||
+        parsed.batchSize === 'ALL'
+          ? parsed.batchSize
+          : 10,
+      sessionQuestionIds: Array.isArray(parsed.sessionQuestionIds) ? parsed.sessionQuestionIds : [],
+      completedHistoryIds: Array.isArray(parsed.completedHistoryIds) ? parsed.completedHistoryIds : [],
+      lastCompletedBatchIds: Array.isArray(parsed.lastCompletedBatchIds) ? parsed.lastCompletedBatchIds : [],
+      selectedInRound: parsed.selectedInRound && typeof parsed.selectedInRound === 'object' ? parsed.selectedInRound : {},
+      retryingInRound: parsed.retryingInRound && typeof parsed.retryingInRound === 'object' ? parsed.retryingInRound : {},
+      currentIndex: typeof parsed.currentIndex === 'number' && parsed.currentIndex >= 0 ? parsed.currentIndex : 0,
+      currentQuestionId: typeof parsed.currentQuestionId === 'string' ? parsed.currentQuestionId : null,
+      categoryFilter: parsed.categoryFilter || 'ALL',
+      preset: parsed.preset || 'all',
+      curriculumFilter: parsed.curriculumFilter || 'ALL',
+      difficultyFilter: typeof parsed.difficultyFilter === 'string' ? parsed.difficultyFilter : 'ALL',
+      statusFilter: parsed.statusFilter || 'ALL',
+      eliminatedMap: parsed.eliminatedMap && typeof parsed.eliminatedMap === 'object' ? parsed.eliminatedMap : {},
+      flaggedMap: parsed.flaggedMap && typeof parsed.flaggedMap === 'object' ? parsed.flaggedMap : {},
+      focusActive: Boolean(parsed.focusActive),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writePracticeWorkspace(state: PracticeWorkspaceState): void {
+  try {
+    localStorage.setItem(PRACTICE_WORKSPACE_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota warnings in restricted incognito contexts
+  }
+}
+
+function filterEligiblePracticeQuestions(
+  questions: Question[],
+  opts: {
+    preset: PracticePreset;
+    categoryFilter: 'ALL' | ExamCategory;
+    curriculumFilter: 'ALL' | CurriculumVersion;
+    difficultyFilter: string;
+    statusFilter: 'ALL' | 'unanswered' | 'wrong' | 'bookmarked' | 'hots' | 'visual';
+    attemptedIds: Set<string>;
+    mistakeIds: string[];
+    bookmarkedIds: string[];
+    dailyChallengeIds: Set<string>;
+  }
+): Question[] {
+  return questions.filter((q) => {
+    if (opts.preset === 'skd_2024' && q.curriculumVersion !== 'SKD_2024') return false;
+    if (opts.preset === 'skd_2026' && q.curriculumVersion !== 'SKD_2026_2027') return false;
+    if (
+      opts.preset === 'prediksi_2027' &&
+      q.curriculumVersion !== 'PREDICTIVE_PRACTICE' &&
+      q.contentOrigin !== 'Prediksi SKD 2027'
+    ) {
+      return false;
+    }
+    if (opts.preset === 'induktif' && !/induktif/i.test(q.subcategory) && q.questionType !== 'inductive_reasoning') {
+      return false;
+    }
+    if (opts.preset === 'matriks' && !/matriks/i.test(q.subcategory) && q.questionType !== 'figural_matrix') {
+      return false;
+    }
+    if (opts.preset === 'hots' && !q.isHots && q.difficulty !== 'Mahir') return false;
+    if (opts.preset === 'weak' && !opts.mistakeIds.includes(q.id)) return false;
+    if (opts.preset === 'daily' && !opts.dailyChallengeIds.has(q.id)) return false;
+
+    if (opts.categoryFilter !== 'ALL' && q.category !== opts.categoryFilter) return false;
+    if (opts.curriculumFilter !== 'ALL' && q.curriculumVersion !== opts.curriculumFilter) return false;
+    if (opts.difficultyFilter !== 'ALL' && q.difficulty !== opts.difficultyFilter) return false;
+
+    if (opts.statusFilter === 'unanswered' && opts.attemptedIds.has(q.id)) return false;
+    if (opts.statusFilter === 'wrong' && !opts.mistakeIds.includes(q.id)) return false;
+    if (opts.statusFilter === 'bookmarked' && !opts.bookmarkedIds.includes(q.id)) return false;
+    if (opts.statusFilter === 'hots' && !q.isHots && q.difficulty !== 'Mahir') return false;
+    if (opts.statusFilter === 'visual' && !q.figuralSpec && !q.svgDiagramType && !q.tableData) return false;
+
+    return true;
+  });
+}
 
 export type PracticePreset =
   | 'all'
@@ -107,44 +226,118 @@ export function PracticeView({
   initialQuestionId,
   initialPreset = 'all',
 }: PracticeViewProps) {
-  const [preset, setPreset] = useState<PracticePreset>(initialPreset);
-  const [categoryFilter, setCategoryFilter] = useState<'ALL' | ExamCategory>(initialCategory);
-  const [curriculumFilter, setCurriculumFilter] = useState<'ALL' | CurriculumVersion>('ALL');
-  const [difficultyFilter, setDifficultyFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'unanswered' | 'wrong' | 'bookmarked' | 'hots' | 'visual'>('ALL');
+  const [savedWs] = useState<PracticeWorkspaceState | null>(() => readPracticeWorkspace());
+  const useSavedWs = Boolean(
+    savedWs && !initialQuestionId && initialPreset === 'all' && initialCategory === 'ALL'
+  );
+
+  const [preset, setPreset] = useState<PracticePreset>(() =>
+    useSavedWs && savedWs ? savedWs.preset : initialPreset
+  );
+  const [categoryFilter, setCategoryFilter] = useState<'ALL' | ExamCategory>(() =>
+    useSavedWs && savedWs ? savedWs.categoryFilter : initialCategory
+  );
+  const [curriculumFilter, setCurriculumFilter] = useState<'ALL' | CurriculumVersion>(() =>
+    useSavedWs && savedWs ? savedWs.curriculumFilter : 'ALL'
+  );
+  const [difficultyFilter, setDifficultyFilter] = useState<string>(() =>
+    useSavedWs && savedWs ? savedWs.difficultyFilter : 'ALL'
+  );
+  const [statusFilter, setStatusFilter] = useState<
+    'ALL' | 'unanswered' | 'wrong' | 'bookmarked' | 'hots' | 'visual'
+  >(() => (useSavedWs && savedWs ? savedWs.statusFilter : 'ALL'));
   const [filtersExpanded, setFiltersExpanded] = useState<boolean>(false);
-  const [focusActive, setFocusActive] = useState<boolean>(false);
+  const [focusActive, setFocusActive] = useState<boolean>(() =>
+    useSavedWs && savedWs ? savedWs.focusActive : false
+  );
   const [showAllOptionsDetail, setShowAllOptionsDetail] = useState<boolean>(false);
-  const [eliminatedMap, setEliminatedMap] = useState<Record<string, OptionKey[]>>({});
+  const [eliminatedMap, setEliminatedMap] = useState<Record<string, OptionKey[]>>(() =>
+    useSavedWs && savedWs ? savedWs.eliminatedMap : {}
+  );
+  const [roundNumber, setRoundNumber] = useState<number>(() =>
+    savedWs ? savedWs.roundNumber : 1
+  );
+  const [batchSize, setBatchSize] = useState<PracticeBatchSize>(() =>
+    savedWs ? savedWs.batchSize : 10
+  );
+  const [completedHistoryIds, setCompletedHistoryIds] = useState<string[]>(() =>
+    savedWs ? savedWs.completedHistoryIds : []
+  );
+  const [lastCompletedBatchIds, setLastCompletedBatchIds] = useState<string[]>(() =>
+    savedWs ? savedWs.lastCompletedBatchIds : []
+  );
+
+  const attemptedIds = useMemo(() => new Set(attempts.map((a) => a.questionId)), [attempts]);
+
+  const dailyChallengeIds = useMemo(() => {
+    const daySeed = new Date().getDate();
+    const ids: string[] = [];
+    if (questions.length === 0) return new Set<string>();
+    for (let i = 0; i < Math.min(5, questions.length); i += 1) {
+      ids.push(questions[(daySeed * 7 + i * 11) % questions.length].id);
+    }
+    return new Set(ids);
+  }, [questions]);
+
+  const [sessionQuestionIds, setSessionQuestionIds] = useState<string[]>(() => {
+    const initEligible = filterEligiblePracticeQuestions(questions, {
+      preset,
+      categoryFilter,
+      curriculumFilter,
+      difficultyFilter,
+      statusFilter,
+      attemptedIds,
+      mistakeIds,
+      bookmarkedIds,
+      dailyChallengeIds,
+    });
+    const initEligibleSet = new Set(initEligible.map((q) => q.id));
+
+    if (useSavedWs && savedWs && savedWs.sessionQuestionIds.length > 0) {
+      const validSaved = savedWs.sessionQuestionIds.filter((id) => initEligibleSet.has(id));
+      if (validSaved.length > 0) return validSaved;
+    }
+
+    const picked = selectPracticeRoundBatch({
+      eligibleQuestions: initEligible,
+      batchSize,
+      completedHistoryIds: savedWs?.completedHistoryIds ?? [],
+      lastCompletedBatchIds: savedWs?.lastCompletedBatchIds ?? [],
+    }).questionIds;
+
+    if (initialQuestionId && initEligibleSet.has(initialQuestionId)) {
+      if (picked.includes(initialQuestionId)) return picked;
+      const limit = batchSize === 'ALL' ? undefined : Math.max(10, batchSize);
+      return [initialQuestionId, ...picked].slice(0, limit);
+    }
+    return picked;
+  });
+
+  const [roundBannerNote, setRoundBannerNote] = useState<string>('');
 
   const [currentIndex, setCurrentIndex] = useState(() => {
     if (initialQuestionId) {
-      const idx = questions.findIndex((q) => q.id === initialQuestionId);
+      const idx = sessionQuestionIds.indexOf(initialQuestionId);
       return idx >= 0 ? idx : 0;
+    }
+    if (useSavedWs && savedWs && typeof savedWs.currentIndex === 'number') {
+      return Math.min(savedWs.currentIndex, Math.max(0, sessionQuestionIds.length - 1));
     }
     return 0;
   });
 
-  // Build latest persistent attempt map per questionId so answered questions NEVER disappear across refresh/reset
-  const latestAttemptByQid = useMemo(() => {
-    const map: Record<string, OptionKey> = {};
-    // Iterate reverse-chronological or oldest-to-newest safely via timestamp
-    const ordered = [...attempts].sort(
-      (a, b) => new Date(a.attemptedAt).getTime() - new Date(b.attemptedAt).getTime()
-    );
-    for (const a of ordered) {
-      if (a.questionId && a.selectedKey) {
-        map[a.questionId] = a.selectedKey;
-      }
+  const [retryingIds, setRetryingIds] = useState<Record<string, boolean>>(() =>
+    useSavedWs && savedWs ? savedWs.retryingInRound : {}
+  );
+  const [selectedMap, setSelectedMap] = useState<Record<string, OptionKey>>(() => {
+    if (useSavedWs && savedWs) {
+      return { ...savedWs.selectedInRound };
     }
-    return map;
-  }, [attempts]);
-
-  const [retryingIds, setRetryingIds] = useState<Record<string, boolean>>({});
-  const [selectedMap, setSelectedMap] = useState<Record<string, OptionKey>>(() => ({
-    ...latestAttemptByQid,
-  }));
-  const [flaggedMap, setFlaggedMap] = useState<Record<string, boolean>>({});
+    return {};
+  });
+  const [flaggedMap, setFlaggedMap] = useState<Record<string, boolean>>(() =>
+    useSavedWs && savedWs ? savedWs.flaggedMap : {}
+  );
   const [activeSessionId, setActiveSessionId] = useState<string | null>(() =>
     localStorage.getItem(ACTIVE_PRACTICE_SESSION_KEY)
   );
@@ -153,21 +346,6 @@ export function PracticeView({
   const [reportOpen, setReportOpen] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportSuccess, setReportSuccess] = useState(false);
-
-  // Continuously merge newly hydrated persistent attempts (e.g. from Firestore login or background sync)
-  useEffect(() => {
-    setSelectedMap((prev) => {
-      let changed = false;
-      const next = { ...prev };
-      for (const [qid, key] of Object.entries(latestAttemptByQid)) {
-        if (!retryingIds[qid] && !next[qid]) {
-          next[qid] = key;
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [latestAttemptByQid, retryingIds]);
 
   // Sync focus mode cleanly with AppShell and ensure exit resets shell sidebar
   useEffect(() => {
@@ -180,7 +358,7 @@ export function PracticeView({
     };
   }, [onFocusModeChange]);
 
-  // Restore saved practice session on mount or explicit Dashboard resume
+  // Restore saved backend session metadata ONLY when explicitly resuming or without saved local workspace
   useEffect(() => {
     const targetId = resumeSessionId || localStorage.getItem(ACTIVE_PRACTICE_SESSION_KEY);
     if (!targetId) return;
@@ -211,21 +389,24 @@ export function PracticeView({
         }
         setActiveSessionId(s.sessionId);
         localStorage.setItem(ACTIVE_PRACTICE_SESSION_KEY, s.sessionId);
+        const activeSet = new Set(sessionQuestionIds);
         const restoredSelected: Record<string, OptionKey> = {};
         const restoredFlagged: Record<string, boolean> = {};
         for (const [qid, rec] of Object.entries(s.answers || {})) {
-          if (rec.selectedKey) restoredSelected[qid] = rec.selectedKey;
-          if (rec.flagged) restoredFlagged[qid] = true;
+          if (activeSet.has(qid)) {
+            if (rec.selectedKey) restoredSelected[qid] = rec.selectedKey;
+            if (rec.flagged) restoredFlagged[qid] = true;
+          }
         }
-        setSelectedMap((prev) => ({ ...latestAttemptByQid, ...restoredSelected, ...prev }));
+        setSelectedMap((prev) => ({ ...restoredSelected, ...prev }));
         setFlaggedMap((prev) => ({ ...restoredFlagged, ...prev }));
-        if (typeof s.currentIndex === 'number' && !initialQuestionId) {
+        if (resumeSessionId && typeof s.currentIndex === 'number' && !initialQuestionId) {
           setCurrentIndex(s.currentIndex);
         }
         if (data.quota) onQuotaUpdated?.(data.quota as QuotaStatusDTO);
         setSaveStatus(readPendingQueue(`practice:${s.sessionId}`).length > 0 ? 'offline' : 'saved');
       } catch {
-        // Offline — retain persistent attempts & local queue
+        // Offline — retain persistent local workspace & queue
       } finally {
         if (resumeSessionId) onClearResumeSession?.();
       }
@@ -273,42 +454,51 @@ export function PracticeView({
     };
   }, [activeSessionId, sendPracticeSave]);
 
-  const attemptedIds = useMemo(() => new Set(attempts.map((a) => a.questionId)), [attempts]);
-
-  const dailyChallengeIds = useMemo(() => {
-    const daySeed = new Date().getDate();
-    const ids: string[] = [];
-    if (questions.length === 0) return new Set<string>();
-    for (let i = 0; i < Math.min(5, questions.length); i += 1) {
-      ids.push(questions[(daySeed * 7 + i * 11) % questions.length].id);
-    }
-    return new Set(ids);
-  }, [questions]);
+  const eligiblePool = useMemo(
+    () =>
+      filterEligiblePracticeQuestions(questions, {
+        preset,
+        categoryFilter,
+        curriculumFilter,
+        difficultyFilter,
+        statusFilter,
+        attemptedIds,
+        mistakeIds,
+        bookmarkedIds,
+        dailyChallengeIds,
+      }),
+    [
+      questions,
+      preset,
+      categoryFilter,
+      curriculumFilter,
+      difficultyFilter,
+      statusFilter,
+      attemptedIds,
+      mistakeIds,
+      bookmarkedIds,
+      dailyChallengeIds,
+    ]
+  );
 
   const filtered = useMemo(() => {
-    return questions.filter((q) => {
-      if (preset === 'skd_2024' && q.curriculumVersion !== 'SKD_2024') return false;
-      if (preset === 'skd_2026' && q.curriculumVersion !== 'SKD_2026_2027') return false;
-      if (preset === 'prediksi_2027' && q.curriculumVersion !== 'PREDICTIVE_PRACTICE' && q.contentOrigin !== 'Prediksi SKD 2027') return false;
-      if (preset === 'induktif' && !/induktif/i.test(q.subcategory) && q.questionType !== 'inductive_reasoning') return false;
-      if (preset === 'matriks' && !/matriks/i.test(q.subcategory) && q.questionType !== 'figural_matrix') return false;
-      if (preset === 'hots' && !q.isHots && q.difficulty !== 'Mahir') return false;
-      if (preset === 'weak' && !mistakeIds.includes(q.id)) return false;
-      if (preset === 'daily' && !dailyChallengeIds.has(q.id)) return false;
+    if (eligiblePool.length === 0) return [];
+    const byId = new Map(eligiblePool.map((q) => [q.id, q]));
+    const resolved = sessionQuestionIds
+      .map((id) => byId.get(id))
+      .filter((q): q is Question => Boolean(q));
+    if (resolved.length > 0) return resolved;
 
-      if (categoryFilter !== 'ALL' && q.category !== categoryFilter) return false;
-      if (curriculumFilter !== 'ALL' && q.curriculumVersion !== curriculumFilter) return false;
-      if (difficultyFilter !== 'ALL' && q.difficulty !== difficultyFilter) return false;
-
-      if (statusFilter === 'unanswered' && attemptedIds.has(q.id)) return false;
-      if (statusFilter === 'wrong' && !mistakeIds.includes(q.id)) return false;
-      if (statusFilter === 'bookmarked' && !bookmarkedIds.includes(q.id)) return false;
-      if (statusFilter === 'hots' && !q.isHots && q.difficulty !== 'Mahir') return false;
-      if (statusFilter === 'visual' && !q.figuralSpec && !q.svgDiagramType && !q.tableData) return false;
-
-      return true;
-    });
-  }, [questions, preset, categoryFilter, curriculumFilter, difficultyFilter, statusFilter, attemptedIds, mistakeIds, bookmarkedIds, dailyChallengeIds]);
+    const fallbackIds = selectPracticeRoundBatch({
+      eligibleQuestions: eligiblePool,
+      batchSize,
+      completedHistoryIds,
+      lastCompletedBatchIds,
+    }).questionIds;
+    return fallbackIds
+      .map((id) => byId.get(id))
+      .filter((q): q is Question => Boolean(q));
+  }, [eligiblePool, sessionQuestionIds, batchSize, completedHistoryIds, lastCompletedBatchIds]);
 
   const safeIndex = Math.min(currentIndex, Math.max(0, filtered.length - 1));
   const current = filtered[safeIndex];
@@ -316,6 +506,50 @@ export function PracticeView({
   useEffect(() => {
     setShowAllOptionsDetail(false);
   }, [current?.id]);
+
+  // Continuously persist full active workspace so browser reload restores exact batch, question #, answers & filters
+  useEffect(() => {
+    if (filtered.length === 0 && sessionQuestionIds.length === 0) return;
+    writePracticeWorkspace({
+      roundNumber,
+      batchSize,
+      sessionQuestionIds:
+        sessionQuestionIds.length > 0 ? sessionQuestionIds : filtered.map((q) => q.id),
+      completedHistoryIds,
+      lastCompletedBatchIds,
+      selectedInRound: selectedMap,
+      retryingInRound: retryingIds,
+      currentIndex: safeIndex,
+      currentQuestionId: current?.id ?? null,
+      categoryFilter,
+      preset,
+      curriculumFilter,
+      difficultyFilter,
+      statusFilter,
+      eliminatedMap,
+      flaggedMap,
+      focusActive,
+    });
+  }, [
+    roundNumber,
+    batchSize,
+    sessionQuestionIds,
+    filtered,
+    completedHistoryIds,
+    lastCompletedBatchIds,
+    selectedMap,
+    retryingIds,
+    safeIndex,
+    current?.id,
+    categoryFilter,
+    preset,
+    curriculumFilter,
+    difficultyFilter,
+    statusFilter,
+    eliminatedMap,
+    flaggedMap,
+    focusActive,
+  ]);
 
   const selectedKey = current ? selectedMap[current.id] : undefined;
   const isAnswered = Boolean(selectedKey);
@@ -339,11 +573,106 @@ export function PracticeView({
     [filtered, selectedMap]
   );
 
+  const unseenRemainingCount = useMemo(() => {
+    const done = new Set([...completedHistoryIds, ...filtered.map((q) => q.id)]);
+    return eligiblePool.filter((q) => !done.has(q.id)).length;
+  }, [eligiblePool, completedHistoryIds, filtered]);
+
+  const isRoundComplete = filtered.length > 0 && answeredInFilteredCount >= filtered.length;
+
+  const roundCorrectCount = useMemo(() => {
+    let ok = 0;
+    for (const q of filtered) {
+      const k = selectedMap[q.id];
+      if (!k) continue;
+      if (q.category === 'TKP') {
+        const sc = q.options.find((o) => o.key === k)?.score ?? 0;
+        if (sc >= 4) ok += 1;
+      } else if (k === q.correctKey) {
+        ok += 1;
+      }
+    }
+    return ok;
+  }, [filtered, selectedMap]);
+
   const hasExtraFilters =
     preset !== 'all' ||
     curriculumFilter !== 'ALL' ||
     difficultyFilter !== 'ALL' ||
     statusFilter !== 'ALL';
+
+  function startBatchForFilters(
+    nextOpts: {
+      preset?: PracticePreset;
+      categoryFilter?: 'ALL' | ExamCategory;
+      curriculumFilter?: 'ALL' | CurriculumVersion;
+      difficultyFilter?: string;
+      statusFilter?: 'ALL' | 'unanswered' | 'wrong' | 'bookmarked' | 'hots' | 'visual';
+      batchSize?: PracticeBatchSize;
+    } = {}
+  ) {
+    const targetPreset = nextOpts.preset ?? preset;
+    const targetCategory = nextOpts.categoryFilter ?? categoryFilter;
+    const targetCurriculum = nextOpts.curriculumFilter ?? curriculumFilter;
+    const targetDifficulty = nextOpts.difficultyFilter ?? difficultyFilter;
+    const targetStatus = nextOpts.statusFilter ?? statusFilter;
+    const targetBatchSize = nextOpts.batchSize ?? batchSize;
+
+    const nextEligible = filterEligiblePracticeQuestions(questions, {
+      preset: targetPreset,
+      categoryFilter: targetCategory,
+      curriculumFilter: targetCurriculum,
+      difficultyFilter: targetDifficulty,
+      statusFilter: targetStatus,
+      attemptedIds,
+      mistakeIds,
+      bookmarkedIds,
+      dailyChallengeIds,
+    });
+
+    const picked = selectPracticeRoundBatch({
+      eligibleQuestions: nextEligible,
+      batchSize: targetBatchSize,
+      completedHistoryIds,
+      lastCompletedBatchIds,
+    });
+
+    setSessionQuestionIds(picked.questionIds);
+    setSelectedMap({});
+    setRetryingIds({});
+    setCurrentIndex(0);
+    setShowAllOptionsDetail(false);
+    setRoundBannerNote('');
+  }
+
+  function handleStartNextDifferentRound() {
+    const finishedIds = filtered.map((q) => q.id);
+    const mergedHistory = Array.from(new Set([...completedHistoryIds, ...finishedIds]));
+    const picked = selectPracticeRoundBatch({
+      eligibleQuestions: eligiblePool,
+      batchSize,
+      completedHistoryIds: mergedHistory,
+      lastCompletedBatchIds: finishedIds,
+    });
+    const nextHistory = picked.exhaustedPoolReset ? [] : mergedHistory;
+    const nextRoundNum = roundNumber + 1;
+
+    setCompletedHistoryIds(nextHistory);
+    setLastCompletedBatchIds(finishedIds);
+    setSessionQuestionIds(picked.questionIds);
+    setSelectedMap({});
+    setRetryingIds({});
+    setCurrentIndex(0);
+    setShowAllOptionsDetail(false);
+    setRoundNumber(nextRoundNum);
+    setActiveSessionId(null);
+    localStorage.removeItem(ACTIVE_PRACTICE_SESSION_KEY);
+    setRoundBannerNote(
+      picked.exhaustedPoolReset
+        ? `Seluruh ${eligiblePool.length} soal pada filter ini telah diselesaikan! Siklus diulang dengan set ${picked.questionIds.length} soal berbeda dari sesi barusan.`
+        : `Sesi #${nextRoundNum} dimulai dengan ${picked.questionIds.length} soal baru yang belum pernah dikerjakan sebelumnya.`
+    );
+  }
 
   function resetAllFilters() {
     setPreset('all');
@@ -351,16 +680,19 @@ export function PracticeView({
     setCurriculumFilter('ALL');
     setDifficultyFilter('ALL');
     setStatusFilter('ALL');
-    setCurrentIndex(0);
-    // Re-sync any previously answered questions from persistent attempts so nothing disappears on reset
-    setRetryingIds({});
-    setSelectedMap((prev) => ({ ...latestAttemptByQid, ...prev }));
+    startBatchForFilters({
+      preset: 'all',
+      categoryFilter: 'ALL',
+      curriculumFilter: 'ALL',
+      difficultyFilter: 'ALL',
+      statusFilter: 'ALL',
+    });
   }
 
   async function ensurePracticeSession(): Promise<string | null> {
     if (activeSessionId) return activeSessionId;
     try {
-      const ids = filtered.slice(0, Math.min(10, filtered.length)).map((q) => q.id);
+      const ids = filtered.slice(0, Math.min(20, filtered.length)).map((q) => q.id);
       const res = await authorizedFetch('/api/practice/start', {
         method: 'POST',
         body: JSON.stringify({
@@ -651,11 +983,16 @@ export function PracticeView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <h1 className="font-heading text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              Latihan Soal
-            </h1>
-            <p className="text-xs text-[#475569] dark:text-[#94A3B8] tabular-nums">
-              Terjawab {answeredInFilteredCount} dari {filtered.length} soal · Jawaban otomatis tersimpan
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-heading text-xl sm:text-2xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Latihan Soal
+              </h1>
+              <span className="inline-flex items-center rounded-full border border-[#0F766E]/25 bg-[#F0FDFA] dark:bg-[#0F766E]/25 px-2.5 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
+                Sesi #{roundNumber}
+              </span>
+            </div>
+            <p className="text-xs text-[#475569] dark:text-[#94A3B8] tabular-nums mt-0.5">
+              Terjawab {answeredInFilteredCount} dari {filtered.length} soal · Sisa {unseenRemainingCount} soal baru dari {eligiblePool.length} bank soal · Tersimpan otomatis
             </p>
           </div>
         </div>
@@ -667,6 +1004,34 @@ export function PracticeView({
             </span>
           )}
           <SaveStatusBadge status={saveStatus} />
+          <select
+            aria-label="Jumlah soal per sesi latihan"
+            value={String(batchSize)}
+            onChange={(e) => {
+              const rawVal = e.target.value;
+              const nextSize: PracticeBatchSize =
+                rawVal === 'ALL' ? 'ALL' : (Number(rawVal) as 10 | 15 | 20 | 30);
+              setBatchSize(nextSize);
+              startBatchForFilters({ batchSize: nextSize });
+            }}
+            className="rounded-[10px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] px-2.5 py-1.5 text-xs font-semibold text-[#334155] dark:text-[#CBD5E1]"
+          >
+            <option value="10">10 Soal / Sesi</option>
+            <option value="15">15 Soal / Sesi</option>
+            <option value="20">20 Soal / Sesi</option>
+            <option value="30">30 Soal / Sesi</option>
+            <option value="ALL">Semua ({eligiblePool.length})</option>
+          </select>
+          <button
+            type="button"
+            disabled={eligiblePool.length <= 1}
+            onClick={handleStartNextDifferentRound}
+            title="Muat set soal baru yang berbeda dari sesi ini"
+            className="inline-flex items-center gap-1.5 rounded-[10px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] px-3 py-1.5 text-xs font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:border-[#0F766E] disabled:opacity-40 transition-colors"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Ganti Soal Baru</span>
+          </button>
           <button
             type="button"
             onClick={() => setFocusActive((v) => !v)}
@@ -691,7 +1056,7 @@ export function PracticeView({
               type="button"
               onClick={() => {
                 setCategoryFilter(cat);
-                setCurrentIndex(0);
+                startBatchForFilters({ categoryFilter: cat });
               }}
               className={`rounded-md px-3 py-1 text-xs font-semibold transition-colors whitespace-nowrap ${
                 categoryFilter === cat
@@ -741,7 +1106,7 @@ export function PracticeView({
                 type="button"
                 onClick={() => {
                   setPreset(t.id);
-                  setCurrentIndex(0);
+                  startBatchForFilters({ preset: t.id });
                 }}
                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
                   preset === t.id
@@ -759,8 +1124,9 @@ export function PracticeView({
               aria-label="Filter versi kurikulum / tahun referensi"
               value={curriculumFilter}
               onChange={(e) => {
-                setCurriculumFilter(e.target.value as 'ALL' | CurriculumVersion);
-                setCurrentIndex(0);
+                const nextCurr = e.target.value as 'ALL' | CurriculumVersion;
+                setCurriculumFilter(nextCurr);
+                startBatchForFilters({ curriculumFilter: nextCurr });
               }}
               className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-[#0F172A] dark:text-[#E2E8F0]"
             >
@@ -774,8 +1140,9 @@ export function PracticeView({
               aria-label="Filter tingkat kesulitan"
               value={difficultyFilter}
               onChange={(e) => {
-                setDifficultyFilter(e.target.value);
-                setCurrentIndex(0);
+                const nextDiff = e.target.value;
+                setDifficultyFilter(nextDiff);
+                startBatchForFilters({ difficultyFilter: nextDiff });
               }}
               className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-[#0F172A] dark:text-[#E2E8F0]"
             >
@@ -790,8 +1157,9 @@ export function PracticeView({
               aria-label="Filter kondisi soal"
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as typeof statusFilter);
-                setCurrentIndex(0);
+                const nextStatus = e.target.value as typeof statusFilter;
+                setStatusFilter(nextStatus);
+                startBatchForFilters({ statusFilter: nextStatus });
               }}
               className="rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120] px-3 py-1.5 text-xs font-medium text-[#0F172A] dark:text-[#E2E8F0]"
             >
@@ -802,6 +1170,55 @@ export function PracticeView({
               <option value="wrong">Pernah Salah</option>
               <option value="bookmarked">Soal Tersimpan</option>
             </select>
+          </div>
+        </div>
+      )}
+
+      {roundBannerNote && !isRoundComplete && (
+        <div className="flex items-center justify-between gap-3 rounded-[14px] border border-[#0F766E]/25 bg-[#F0FDFA] dark:bg-[#042F2E]/50 px-4 py-2.5 text-xs font-medium text-[#0F766E] dark:text-[#5EEAD4]">
+          <span className="inline-flex items-center gap-2">
+            <Sparkles className="h-4 w-4 shrink-0" />
+            {roundBannerNote}
+          </span>
+          <button
+            type="button"
+            onClick={() => setRoundBannerNote('')}
+            className="text-[11px] font-semibold underline opacity-80 hover:opacity-100 shrink-0"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
+
+      {isRoundComplete && (
+        <div
+          data-testid="practice-round-complete-banner"
+          className="rounded-[18px] border border-[#0F766E]/35 bg-gradient-to-r from-[#F0FDFA] via-[#FFFFFF] to-[#FEFCE8]/40 dark:from-[#042F2E]/70 dark:via-[#111827] dark:to-[#111827] p-5 shadow-xs flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+        >
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#DCFCE7] dark:bg-[#064E3B] px-2.5 py-0.5 text-[11px] font-bold text-[#065F46] dark:text-[#6EE7B7]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Sesi Latihan #{roundNumber} Selesai!
+            </div>
+            <h2 className="font-heading text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+              {roundCorrectCount} dari {filtered.length} soal tepat sasaran (Akurasi{' '}
+              {Math.round((roundCorrectCount / Math.max(1, filtered.length)) * 100)}%)
+            </h2>
+            <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
+              Lanjutkan dengan paket soal baru agar progres belajar lebih terarah — setiap sesi lanjutan otomatis menyajikan{' '}
+              <span className="font-semibold text-[#0F172A] dark:text-[#F8FAFC]">soal yang berbeda</span> ({unseenRemainingCount} soal baru belum tersentuh di bank {eligiblePool.length} soal).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-testid="practice-next-round-btn"
+              onClick={handleStartNextDifferentRound}
+              className="inline-flex items-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#2DD4BF] px-4 py-2.5 text-sm font-semibold text-white dark:text-[#042F2E] shadow-xs transition-colors"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Mulai Sesi Baru (Soal Berbeda)
+            </button>
           </div>
         </div>
       )}

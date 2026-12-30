@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   Clock,
@@ -11,7 +12,10 @@ import {
   Landmark,
   NotebookPen,
   Play,
+  ShieldCheck,
+  Target,
   Timer,
+  TrendingUp,
 } from 'lucide-react';
 import {
   Bar,
@@ -337,195 +341,88 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* A. Header */}
-      <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-heading text-[24px] sm:text-[28px] font-bold tracking-[-0.025em] text-[#0F172A] dark:text-[#F8FAFC]">
-            {getTimeGreeting()}, {profile.displayName}
-          </h1>
-          <p className="text-[14px] text-[#475569] dark:text-[#CBD5E1] mt-1">
-            Target {onboarding.targetExam} · {onboarding.dailyDurationMinutes} mnt/hari
-            {profile.streakDays > 0 && (
-              <>
-                {' '}
-                ·{' '}
-                <span className="tabular-nums font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                  {profile.streakDays} hari beruntun
-                </span>
-              </>
-            )}
-          </p>
-        </div>
+      {/* A. Executive Welcome Header + Verified Bank Chip + Quick Actions */}
+      <header className="rounded-[20px] border border-[#E2E8F0] dark:border-[#273244] bg-gradient-to-br from-[#FFFFFF] via-[#FFFFFF] to-[#F0FDFA]/70 dark:from-[#111827] dark:via-[#111827] dark:to-[#042F2E]/35 p-5 sm:p-6 shadow-[0_1px_3px_rgba(15,23,42,0.03)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#99F6E4] dark:border-[#0F766E]/60 bg-[#F0FDFA] dark:bg-[#0F766E]/25 px-3 py-0.5 text-[11px] font-bold text-[#0F766E] dark:text-[#2DD4BF]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                540 Soal Terverifikasi · Kisi-kisi 2026–2027
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+                  isOwner
+                    ? 'bg-[#0F172A] text-white dark:bg-[#0F766E]'
+                    : isPremium
+                      ? 'bg-[#FEF3C7]/90 text-[#92400E] border border-[#FCD34D]/60 dark:bg-[#B45309]/25 dark:border-[#F59E0B]/40 dark:text-[#FBBF24]'
+                      : 'border border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120] text-[#475569] dark:text-[#CBD5E1]'
+                }`}
+              >
+                {(isOwner || isPremium) && <Crown className="h-3 w-3 text-[#D97706] dark:text-[#FBBF24]" />}
+                <span>Paket {planBadgeLabel}</span>
+              </span>
+            </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12px] font-semibold whitespace-nowrap ${
-              isOwner
-                ? 'bg-[#0F172A] text-white dark:bg-[#0F766E]'
-                : isPremium
-                  ? 'bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] dark:bg-[#0F766E]/25 dark:border-[#14B8A6]/40 dark:text-[#2DD4BF]'
-                  : 'border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] text-[#475569] dark:text-[#CBD5E1]'
-            }`}
-          >
-            {(isOwner || isPremium) && <Crown className="h-3.5 w-3.5 text-[#D97706] dark:text-[#FBBF24]" />}
-            <span>Paket {planBadgeLabel}</span>
-          </span>
+            <h1 className="font-heading text-[24px] sm:text-[28px] font-extrabold tracking-[-0.025em] text-[#0F172A] dark:text-[#F8FAFC]">
+              {getTimeGreeting()}, {profile.displayName}
+            </h1>
+            <p className="text-[13px] text-[#475569] dark:text-[#CBD5E1]">
+              Target <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{onboarding.targetExam}</strong> ·{' '}
+              <span className="tabular-nums">{onboarding.dailyDurationMinutes} mnt/hari</span>
+              {profile.streakDays > 0 && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <span className="tabular-nums font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
+                    {profile.streakDays} hari aktif beruntun
+                  </span>
+                </>
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('practice')}
+              className="inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#2DD4BF] px-4 py-2.5 text-[13px] font-semibold text-white dark:text-[#042F2E] shadow-xs transition-colors whitespace-nowrap"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>Mulai Latihan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('cat')}
+              className="inline-flex items-center justify-center gap-2 rounded-[12px] border border-[#CBD5E1] dark:border-[#334155] bg-[#FFFFFF] dark:bg-[#0B1120] hover:border-[#0F766E] dark:hover:border-[#2DD4BF] px-4 py-2.5 text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC] transition-colors whitespace-nowrap"
+            >
+              <Timer className="h-3.5 w-3.5 text-[#0F766E] dark:text-[#2DD4BF]" />
+              <span>Simulasi CAT</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* B. Ringkasan Paket & Kuota */}
-      {isFree ? (
-        <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-8 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                    Paket Gratis
-                  </span>
-                  <span className="text-[12px] text-[#475569] dark:text-[#CBD5E1]">
-                    · Reset {resetText}
-                  </span>
+      {/* B. Priority Session Recovery + Package Quota Strip */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        {primaryActiveSession && (
+          <div className="lg:col-span-7 rounded-[18px] border border-[#0F766E]/45 dark:border-[#14B8A6]/45 bg-gradient-to-br from-[#F0FDFA] to-[#FFFFFF] dark:from-[#042F2E]/65 dark:to-[#111827] p-5 shadow-[0_4px_16px_rgba(15,118,110,0.06)] flex flex-col justify-between gap-4">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0F766E] dark:text-[#2DD4BF]">
+                  <Clock className="h-3.5 w-3.5" />
+                  <span>Sesi Belajar Tertunda</span>
                 </div>
-                <span className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
-                  Sisa latihan hari ini: {quotaRemaining} dari {quotaLimit} soal
-                </span>
-              </div>
-
-              <div className="h-2.5 w-full rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${
-                    quotaRemaining <= 0
-                      ? 'bg-[#DC2626]'
-                      : quotaRemaining <= 3
-                        ? 'bg-[#D97706]'
-                        : 'bg-[#0F766E] dark:bg-[#14B8A6]'
-                  }`}
-                  style={{ width: `${quotaPercent}%` }}
-                />
-              </div>
-
-              <p className="text-[12px] text-[#475569] dark:text-[#94A3B8]">
-                Kuota dipakai {quotaUsed} dari {quotaLimit} soal unik hari ini. Membuka ulang soal yang sudah dikerjakan atau melihat pembahasan tidak mengurangi kuota lagi.
-              </p>
-            </div>
-
-            <div className="lg:col-span-4 flex lg:justify-end">
-              <button
-                type="button"
-                onClick={() => onNavigate('pricing')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-5 py-3 text-[14px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap"
-              >
-                <Crown className="h-4 w-4 text-[#FBBF24] dark:text-[#042F2E]" />
-                <span>Upgrade ke Premium</span>
-              </button>
-            </div>
-          </div>
-        </section>
-      ) : (
-        <section className="rounded-[16px] border border-[#0F766E]/30 dark:border-[#14B8A6]/35 bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
-              <div className="inline-flex h-11 w-11 items-center justify-center rounded-[12px] bg-[#0F172A] dark:bg-[#0F766E] text-[#FBBF24] shrink-0">
-                <Crown className="h-5 w-5" />
-              </div>
-              <div>
-                <h2 className="font-heading text-[16px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                  Status Paket: {planBadgeLabel} Aktif
-                </h2>
-                <p className="text-[13px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
-                  {expiryLabel} · Latihan soal harian tanpa batas, Simulasi CAT 110 soal &amp; analitik mendalam aktif.
-                </p>
-              </div>
-            </div>
-
-            {isPremium && !isOwner && (
-              <button
-                type="button"
-                onClick={() => onNavigate('pricing')}
-                className="self-start md:self-center text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
-              >
-                Kelola Paket →
-              </button>
-            )}
-          </div>
-        </section>
-      )}
-
-      {/* C. Statistik Belajar (4 equal cards in 12-col grid) */}
-      <section aria-label="Statistik belajar" className="grid grid-cols-12 gap-4 lg:gap-6">
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
-            Total soal dikerjakan
-          </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
-            {totalAnswered}
-          </p>
-          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
-            {totalPracticeAnswered} latihan · {totalExamAnswered} CAT
-          </p>
-        </div>
-
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
-            Akurasi jawaban
-          </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
-            {accuracyPercent !== null ? `${accuracyPercent}%` : '—'}
-          </p>
-          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
-            {accuracyPercent !== null
-              ? `${correctPractice} dari ${totalPracticeAnswered} tepat`
-              : 'Belum ada latihan dinilai'}
-          </p>
-        </div>
-
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
-            Rata-rata skor
-          </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
-            {averageTryoutScore !== null ? averageTryoutScore : '—'}
-          </p>
-          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
-            {results.length > 0 ? `${results.length} simulasi selesai` : 'Belum ada simulasi selesai'}
-          </p>
-        </div>
-
-        <div className="col-span-6 lg:col-span-3 h-full flex flex-col justify-between rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <p className="text-[13px] font-medium text-[#475569] dark:text-[#94A3B8]">
-            Progres belajar
-          </p>
-          <p className="font-heading text-[28px] sm:text-[32px] font-bold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-2">
-            {insights.readinessScorePercent}%
-          </p>
-          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
-            {insights.readinessLabel}
-          </p>
-        </div>
-      </section>
-
-      {/* D. Lanjutkan Belajar (Priority active session recovery card) */}
-      {primaryActiveSession && (
-        <section className="rounded-[16px] border-2 border-[#0F766E] dark:border-[#14B8A6] bg-[#F0FDFA] dark:bg-[#0F766E]/15 p-6 shadow-[0_4px_16px_rgba(15,118,110,0.08)]">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-8 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF]">
-                <Clock className="h-4 w-4" />
-                <span>Masih ada latihan yang belum selesai.</span>
-              </div>
-
-              <div>
-                <h2 className="font-heading text-[20px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
                   {primaryActiveSession.packageTitle}
                 </h2>
-                <p className="text-[13px] text-[#475569] dark:text-[#94A3B8] mt-1 tabular-nums">
-                  {primaryActiveSession.category} · Terjawab {primaryActiveSession.answeredCount} dari{' '}
+                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] tabular-nums">
+                  {primaryActiveSession.category} · Terjawab {primaryActiveSession.answeredCount}/
                   {primaryActiveSession.totalQuestions} soal
                   {primaryActiveSession.isTimed && remainingSecForPrimary !== null && (
                     <>
                       {' '}
-                      · Sisa waktu{' '}
+                      · Sisa{' '}
                       <strong className="text-[#0F172A] dark:text-[#F8FAFC]">
                         {formatClockSeconds(remainingSecForPrimary)}
                       </strong>
@@ -533,24 +430,6 @@ export function DashboardView({
                   )}
                 </p>
               </div>
-
-              <div className="space-y-1">
-                <div className="h-2 w-full rounded-full bg-[#FFFFFF] dark:bg-[#111827] overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] transition-all duration-300"
-                    style={{ width: `${Math.min(100, Math.max(0, primaryActiveSession.progressPercent))}%` }}
-                  />
-                </div>
-                <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] tabular-nums">
-                  Progres sesi: {primaryActiveSession.progressPercent}%
-                  {activeSessions.length > 1
-                    ? ` · +${activeSessions.length - 1} sesi lain sedang tersimpan`
-                    : ''}
-                </p>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 flex lg:justify-end">
               <button
                 type="button"
                 onClick={() => {
@@ -564,90 +443,201 @@ export function DashboardView({
                     onNavigate('cat');
                   }
                 }}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-5 py-3 text-[14px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-[11px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#2DD4BF] px-4 py-2 text-[13px] font-semibold text-white dark:text-[#042F2E] shrink-0 transition-colors"
               >
-                <Play className="h-4 w-4" />
-                <span>Lanjutkan Pengerjaan</span>
+                <Play className="h-3.5 w-3.5" />
+                <span>Lanjutkan</span>
               </button>
             </div>
+
+            <div className="space-y-1.5">
+              <div className="h-2 w-full rounded-full bg-[#FFFFFF] dark:bg-[#0B1120] overflow-hidden border border-[#E2E8F0] dark:border-[#273244]">
+                <div
+                  className="h-full rounded-full bg-[#0F766E] dark:bg-[#2DD4BF] transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.max(0, primaryActiveSession.progressPercent))}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#475569] dark:text-[#94A3B8] tabular-nums">
+                <span>Progres {primaryActiveSession.progressPercent}%</span>
+                {activeSessions.length > 1 && (
+                  <span>+{activeSessions.length - 1} sesi tersimpan lainnya</span>
+                )}
+              </div>
+            </div>
           </div>
-        </section>
-      )}
+        )}
 
-      {/* E. Menu Belajar (6 equal-height cards) */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-            Menu Belajar
-          </h2>
-          {totalAnswered === 0 && !primaryActiveSession && (
-            <button
-              type="button"
-              onClick={onOpenOnboarding}
-              className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span>Mulai Tes Diagnostik</span>
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-12 gap-4 lg:gap-6">
-          {learningMenus.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigate(item.id)}
-                className="col-span-12 sm:col-span-6 lg:col-span-4 h-full flex flex-col justify-between text-left rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-6 transition-colors group shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
-              >
-                <div>
-                  <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#F0FDFA] dark:bg-[#0F766E]/20 text-[#0F766E] dark:text-[#2DD4BF] mb-4">
-                    <Icon className="h-5 w-5" />
+        <div
+          className={`${
+            primaryActiveSession ? 'lg:col-span-5' : 'lg:col-span-12'
+          } rounded-[18px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-4`}
+        >
+          {isFree ? (
+            <div className="flex flex-col sm:flex-row lg:flex-col xl:flex-row sm:items-center justify-between gap-4 h-full">
+              <div className="flex-1 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                      Kuota Harian Gratis
+                    </span>
+                    <span className="text-[12px] text-[#64748B] dark:text-[#94A3B8]">
+                      · Reset {resetText}
+                    </span>
                   </div>
-                  <h3 className="font-heading text-[16px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-                    {item.title}
-                  </h3>
-                  <p className="text-[13px] leading-[1.6] text-[#475569] dark:text-[#94A3B8] mt-1.5">
-                    {item.desc}
+                  <span className="text-[12px] font-bold text-[#0F766E] dark:text-[#2DD4BF] tabular-nums">
+                    Sisa {quotaRemaining}/{quotaLimit} soal
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#F1F5F9] dark:bg-[#1E293B] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      quotaRemaining <= 0
+                        ? 'bg-[#DC2626]'
+                        : quotaRemaining <= 3
+                          ? 'bg-[#D97706]'
+                          : 'bg-[#0F766E] dark:bg-[#14B8A6]'
+                    }`}
+                    style={{ width: `${quotaPercent}%` }}
+                  />
+                </div>
+                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] leading-relaxed">
+                  {quotaUsed} soal dipakai hari ini. Membuka ulang soal terjawab &amp; pembahasan tidak memotong kuota lagi.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('pricing')}
+                className="inline-flex items-center justify-center gap-2 rounded-[11px] bg-[#0F172A] hover:bg-[#1E293B] dark:bg-[#14B8A6] dark:hover:bg-[#2DD4BF] px-4 py-2.5 text-[13px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap shrink-0"
+              >
+                <Crown className="h-3.5 w-3.5 text-[#FBBF24] dark:text-[#042F2E]" />
+                <span>Upgrade Premium</span>
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 h-full">
+              <div className="flex items-start gap-3">
+                <div className="inline-flex h-10 w-10 items-center justify-center rounded-[12px] bg-[#0F172A] dark:bg-[#0F766E] text-[#FBBF24] shrink-0">
+                  <Crown className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="font-heading text-[15px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                    Akses Penuh {planBadgeLabel} Aktif
+                  </h2>
+                  <p className="text-[12px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
+                    {expiryLabel} · Bebas akses 540 soal terverifikasi &amp; Simulasi CAT 110 soal.
                   </p>
                 </div>
-
-                <div className="mt-5 pt-3.5 border-t border-[#E2E8F0] dark:border-[#273244] flex items-center justify-between gap-2 text-[12px]">
-                  <span className="font-medium text-[#475569] dark:text-[#94A3B8]">
-                    {item.meta}
-                  </span>
-                  <ArrowRight className="h-4 w-4 text-[#0F766E] dark:text-[#2DD4BF] group-hover:translate-x-0.5 transition-transform shrink-0" />
-                </div>
-              </button>
-            );
-          })}
+              </div>
+              {isPremium && !isOwner && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('pricing')}
+                  className="text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+                >
+                  Kelola Paket →
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
-      {/* F. Analisis Kemampuan (TWK, TIU, TKP) */}
-      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              Analisis Kemampuan
-            </h2>
-            <p className="text-[13px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
-              Performa TWK, TIU, dan TKP berdasarkan hasil latihan serta simulasi yang tersimpan.
-            </p>
+      {/* C. 4 Balanced KPI Cards */}
+      <section aria-label="Statistik belajar" className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="rounded-[18px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#0F766E]/35 transition-colors flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748B] dark:text-[#94A3B8]">
+              Soal Dikerjakan
+            </span>
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#F0FDFA] dark:bg-[#0F766E]/25 text-[#0F766E] dark:text-[#2DD4BF]">
+              <CheckCircle2 className="h-4 w-4" />
+            </span>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('analytics')}
-            className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
-          >
-            Lihat Analisis Lengkap →
-          </button>
+          <p className="font-heading text-[28px] font-extrabold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-3">
+            {totalAnswered}
+          </p>
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 tabular-nums">
+            {totalPracticeAnswered} latihan · {totalExamAnswered} CAT
+          </p>
         </div>
 
-        <div className="grid grid-cols-12 gap-6 items-center">
-          <div className="col-span-12 lg:col-span-5 space-y-4">
+        <div className="rounded-[18px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#0F766E]/35 transition-colors flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748B] dark:text-[#94A3B8]">
+              Akurasi Jawaban
+            </span>
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#ECFDF5] dark:bg-[#059669]/20 text-[#059669] dark:text-[#34D399]">
+              <Target className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="font-heading text-[28px] font-extrabold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-3">
+            {accuracyPercent !== null ? `${accuracyPercent}%` : '—'}
+          </p>
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 tabular-nums">
+            {accuracyPercent !== null
+              ? `${correctPractice} dari ${totalPracticeAnswered} tepat`
+              : 'Belum ada latihan dinilai'}
+          </p>
+        </div>
+
+        <div className="rounded-[18px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#0F766E]/35 transition-colors flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748B] dark:text-[#94A3B8]">
+              Rata-Rata CAT
+            </span>
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#FEF3C7]/80 dark:bg-[#B45309]/25 text-[#B45309] dark:text-[#FBBF24]">
+              <BarChart3 className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="font-heading text-[28px] font-extrabold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-3">
+            {averageTryoutScore !== null ? averageTryoutScore : '—'}
+          </p>
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 tabular-nums">
+            {results.length > 0 ? `${results.length} simulasi selesai` : 'Belum ada simulasi selesai'}
+          </p>
+        </div>
+
+        <div className="rounded-[18px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] hover:border-[#0F766E]/35 transition-colors flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#64748B] dark:text-[#94A3B8]">
+              Kesiapan SKD
+            </span>
+            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#F1F5F9] dark:bg-[#1E293B] text-[#0F172A] dark:text-[#F8FAFC]">
+              <TrendingUp className="h-4 w-4" />
+            </span>
+          </div>
+          <p className="font-heading text-[28px] font-extrabold tabular-nums tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC] mt-3">
+            {insights.readinessScorePercent}%
+          </p>
+          <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
+            {insights.readinessLabel}
+          </p>
+        </div>
+      </section>
+
+      {/* D. Asymmetric 7:5 Workspace Core: Analisis Kemampuan + Menu Belajar Terarah */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left 7: Analisis Kemampuan (TWK, TIU, TKP) */}
+        <section className="lg:col-span-7 rounded-[20px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Analisis Kemampuan &amp; Barometer SKD
+              </h2>
+              <p className="text-[13px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                Progres subtes TWK, TIU, dan TKP terhadap ambang batas resmi.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+            >
+              Analisis Lengkap →
+            </button>
+          </div>
+
+          <div className="space-y-4">
             {skdChartData.map((item) => {
               const catBadge =
                 item.category === 'TWK'
@@ -659,10 +649,10 @@ export function DashboardView({
               return (
                 <div key={item.category} className="space-y-1.5">
                   <div className="flex items-center justify-between text-[13px] gap-2">
-                    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold ${catBadge}`}>
+                    <span className={`inline-flex items-center rounded-md px-2.5 py-0.5 text-[11px] font-bold ${catBadge}`}>
                       {item.category}
                     </span>
-                    <span className="tabular-nums text-[#334155] dark:text-[#CBD5E1] font-medium">
+                    <span className="tabular-nums text-[#334155] dark:text-[#CBD5E1] font-medium text-[12px]">
                       {item.hasResult ? (
                         <>
                           Rata-rata <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{item.avgScore}</strong> · PG {item.passing}{' '}
@@ -673,7 +663,7 @@ export function DashboardView({
                       ) : item.practiceCount > 0 ? (
                         `Akurasi ${item.practiceAcc}% (${item.practiceCount} soal)`
                       ) : (
-                        `PG Resmi: ${item.passing} · Belum diuji`
+                        `PG Resmi: ${item.passing} · Siap diuji`
                       )}
                     </span>
                   </div>
@@ -692,18 +682,12 @@ export function DashboardView({
                 </div>
               );
             })}
-            <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] pt-1">
-              Acuan Ambang Batas Umum ({DEFAULT_2024_SKD_CONFIG.label}): TWK 65 · TIU 80 · TKP 166.
-            </p>
           </div>
 
-          <div className="col-span-12 lg:col-span-7 h-56 w-full">
+          <div className="h-52 w-full pt-1">
             {hasPerformanceData ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={skdChartData}
-                  margin={{ top: 8, right: 8, left: -12, bottom: 0 }}
-                >
+                <BarChart data={skdChartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
                   <CartesianGrid
                     strokeDasharray="3 3"
                     stroke={darkMode ? '#273244' : '#E2E8F0'}
@@ -756,141 +740,204 @@ export function DashboardView({
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="h-full rounded-[12px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 flex flex-col items-center justify-center p-6 text-center">
+              <div className="h-full rounded-[14px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 flex flex-col items-center justify-center p-5 text-center">
                 <p className="font-heading text-[14px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                  Belum ada data grafik kemampuan
+                  Grafik Kemampuan Siap Merekam Progresmu
                 </p>
-                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 max-w-xs">
-                  Kerjakan beberapa soal latihan atau satu simulasi CAT untuk melihat perbandingan TWK, TIU, dan TKP.
+                <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 max-w-sm">
+                  Selesaikan minimal beberapa soal latihan atau satu simulasi CAT untuk melihat perbandingan otomatis TWK, TIU, dan TKP.
                 </p>
               </div>
             )}
           </div>
-        </div>
-      </section>
 
-      {/* F2. Portal Resmi Pemerintah (.go.id) — Cek Jadwal, Pendaftaran & Formasi */}
-      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="font-heading text-[17px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-              Cek Portal Resmi Pemerintah (Jadwal &amp; Formasi CPNS)
-            </h2>
-            <p className="text-[13px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
-              Tautan akurat berakhiran <strong>.go.id</strong> untuk mengecek pembukaan seleksi, formasi instansi, ujian CAT, dan sertifikat.
-            </p>
+          <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] pt-1 border-t border-[#E2E8F0] dark:border-[#273244]">
+            Acuan Ambang Batas Umum ({DEFAULT_2024_SKD_CONFIG.label}): TWK 65 · TIU 80 · TKP 166.
+          </p>
+        </section>
+
+        {/* Right 5: Menu Belajar Terarah */}
+        <section className="lg:col-span-5 rounded-[20px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Menu Belajar Terarah
+              </h2>
+              <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                Akses cepat semua modul inti persiapan SKD.
+              </p>
+            </div>
+            {totalAnswered === 0 && !primaryActiveSession && (
+              <button
+                type="button"
+                onClick={onOpenOnboarding}
+                className="inline-flex items-center gap-1 text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>Diagnostik</span>
+              </button>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('cpns-info')}
-            className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
-          >
-            Semua Portal ({OFFICIAL_PORTAL_SOURCES.length}) →
-          </button>
-        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {OFFICIAL_PORTAL_SOURCES.slice(0, 6).map((src) => (
-            <a
-              key={src.id}
-              href={src.url}
-              target="_blank"
-              rel="noreferrer"
-              className="group rounded-[12px] border border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/60 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-3.5 transition-colors flex flex-col justify-between gap-2"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
-                  {src.name}
-                </p>
-                <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#475569] group-hover:text-[#0F766E] dark:text-[#94A3B8] dark:group-hover:text-[#2DD4BF]" />
-              </div>
-              <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] line-clamp-2 leading-relaxed">
-                {src.checkFor}
-              </p>
-              <p className="text-[11px] font-mono text-[#0F766E] dark:text-[#2DD4BF] truncate">
-                {src.url.replace(/^https:\/\//, '')}
-              </p>
-            </a>
-          ))}
-        </div>
-      </section>
+          <div className="space-y-2.5">
+            {learningMenus.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onNavigate(item.id)}
+                  className="w-full group flex items-center justify-between gap-3 rounded-[14px] border border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC]/70 dark:bg-[#0B1120]/50 hover:bg-[#FFFFFF] dark:hover:bg-[#1E293B]/60 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] px-4 py-3 text-left transition-all"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="inline-flex h-9 w-9 items-center justify-center rounded-[10px] bg-[#F0FDFA] dark:bg-[#0F766E]/25 text-[#0F766E] dark:text-[#2DD4BF] shrink-0">
+                      <Icon className="h-4.5 w-4.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-heading text-[14px] font-bold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                        {item.title}
+                      </p>
+                      <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] truncate">
+                        {item.meta}
+                      </p>
+                    </div>
+                  </div>
+                  <ArrowRight className="h-4 w-4 text-[#64748B] group-hover:text-[#0F766E] dark:text-[#94A3B8] dark:group-hover:text-[#2DD4BF] group-hover:translate-x-0.5 transition-all shrink-0" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </div>
 
-      {/* G. Riwayat Aktivitas */}
-      <section className="rounded-[16px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="flex items-center justify-between gap-3 mb-4">
-          <h2 className="font-heading text-[18px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
-            Riwayat Aktivitas
-          </h2>
-          {recentActivities.length > 0 && (
+      {/* E. Bottom 6:6 Split: Portal Resmi Pemerintah (.go.id) + Riwayat Aktivitas */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* Left 6: Portal Resmi Pemerintah (.go.id) */}
+        <section className="lg:col-span-6 rounded-[20px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-[17px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Portal Resmi Pemerintah (.go.id)
+              </h2>
+              <p className="text-[12px] text-[#475569] dark:text-[#CBD5E1] mt-0.5">
+                Cek pembukaan CPNS, formasi instansi, &amp; sertifikat CAT langsung.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => onNavigate('history')}
-              className="text-[13px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+              onClick={() => onNavigate('cpns-info')}
+              className="text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
             >
-              Semua Riwayat →
+              Semua Portal ({OFFICIAL_PORTAL_SOURCES.length}) →
             </button>
-          )}
-        </div>
+          </div>
 
-        {recentActivities.length === 0 ? (
-          <div className="rounded-[12px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 p-6 text-center">
-            <p className="text-[14px] font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-              Belum ada riwayat aktivitas selesai
-            </p>
-            <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1">
-              Mulai latihan soal atau simulasi CAT untuk merekam perkembangan belajarmu.
-            </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {OFFICIAL_PORTAL_SOURCES.slice(0, 6).map((src) => (
+              <a
+                key={src.id}
+                href={src.url}
+                target="_blank"
+                rel="noreferrer"
+                className="group rounded-[12px] border border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/60 hover:border-[#0F766E] dark:hover:border-[#2DD4BF] p-3.5 transition-colors flex flex-col justify-between gap-1.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-[13px] font-bold text-[#0F172A] dark:text-[#F8FAFC] leading-snug">
+                    {src.name}
+                  </p>
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0 text-[#475569] group-hover:text-[#0F766E] dark:text-[#94A3B8] dark:group-hover:text-[#2DD4BF]" />
+                </div>
+                <p className="text-[11px] text-[#475569] dark:text-[#94A3B8] line-clamp-2 leading-relaxed">
+                  {src.checkFor}
+                </p>
+                <p className="text-[11px] font-mono text-[#0F766E] dark:text-[#2DD4BF] truncate">
+                  {src.url.replace(/^https:\/\//, '')}
+                </p>
+              </a>
+            ))}
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[13px]">
-              <thead>
-                <tr className="border-b border-[#E2E8F0] dark:border-[#273244] text-[#475569] dark:text-[#94A3B8]">
-                  <th className="pb-3 pr-4 font-medium">Aktivitas</th>
-                  <th className="pb-3 px-4 font-medium whitespace-nowrap">Tanggal</th>
-                  <th className="pb-3 px-4 font-medium whitespace-nowrap">Skor</th>
-                  <th className="pb-3 px-4 font-medium whitespace-nowrap">Durasi</th>
-                  <th className="pb-3 pl-4 font-medium text-right whitespace-nowrap">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#273244]">
-                {recentActivities.map((act) => (
-                  <tr
-                    key={act.id}
-                    className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/60 cursor-pointer transition-colors"
-                    onClick={() => onNavigate(act.targetView)}
-                  >
-                    <td className="py-3.5 pr-4 min-w-[180px]">
-                      <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
-                        {act.title}
-                      </p>
-                      <p className="text-[12px] text-[#475569] dark:text-[#94A3B8]">{act.type}</p>
-                    </td>
-                    <td className="py-3.5 px-4 text-[#475569] dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
-                      {formatShortDate(act.date)}
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums whitespace-nowrap">
-                      {act.scoreLabel}
-                    </td>
-                    <td className="py-3.5 px-4 text-[#475569] dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
-                      {act.durationLabel}
-                    </td>
-                    <td
-                      className={`py-3.5 pl-4 text-right font-semibold whitespace-nowrap ${
-                        act.positive
-                          ? 'text-[#059669] dark:text-[#34D399]'
-                          : 'text-[#B45309] dark:text-[#FBBF24]'
-                      }`}
-                    >
-                      {act.status}
-                    </td>
+        </section>
+
+        {/* Right 6: Riwayat Aktivitas */}
+        <section className="lg:col-span-6 rounded-[20px] border border-[#E2E8F0] dark:border-[#273244] bg-[#FFFFFF] dark:bg-[#111827] p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-heading text-[17px] font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+                Riwayat Aktivitas Terkini
+              </h2>
+              <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-0.5">
+                Rekaman simulasi dan evaluasi yang telah diselesaikan.
+              </p>
+            </div>
+            {recentActivities.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onNavigate('history')}
+                className="text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] hover:underline whitespace-nowrap"
+              >
+                Semua Riwayat →
+              </button>
+            )}
+          </div>
+
+          {recentActivities.length === 0 ? (
+            <div className="flex-1 rounded-[14px] border border-dashed border-[#E2E8F0] dark:border-[#273244] bg-[#F8FAFC] dark:bg-[#0B1120]/40 p-6 flex flex-col items-center justify-center text-center">
+              <p className="text-[14px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                Belum ada riwayat aktivitas selesai
+              </p>
+              <p className="text-[12px] text-[#475569] dark:text-[#94A3B8] mt-1 max-w-xs">
+                Mulai latihan soal atau simulasi CAT untuk merekam perkembangan skor belajarmu.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto flex-1">
+              <table className="w-full text-left text-[13px]">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] dark:border-[#273244] text-[11px] uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                    <th className="pb-2.5 pr-3 font-semibold">Aktivitas</th>
+                    <th className="pb-2.5 px-3 font-semibold whitespace-nowrap">Tanggal</th>
+                    <th className="pb-2.5 px-3 font-semibold whitespace-nowrap">Skor</th>
+                    <th className="pb-2.5 pl-3 font-semibold text-right whitespace-nowrap">Status</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#273244]">
+                  {recentActivities.map((act) => (
+                    <tr
+                      key={act.id}
+                      className="hover:bg-[#F8FAFC] dark:hover:bg-[#1E293B]/60 cursor-pointer transition-colors"
+                      onClick={() => onNavigate(act.targetView)}
+                    >
+                      <td className="py-3 pr-3 min-w-[150px]">
+                        <p className="font-semibold text-[#0F172A] dark:text-[#F8FAFC] truncate">
+                          {act.title}
+                        </p>
+                        <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">{act.type}</p>
+                      </td>
+                      <td className="py-3 px-3 text-[12px] text-[#475569] dark:text-[#94A3B8] tabular-nums whitespace-nowrap">
+                        {formatShortDate(act.date)}
+                      </td>
+                      <td className="py-3 px-3 font-bold text-[#0F172A] dark:text-[#F8FAFC] tabular-nums whitespace-nowrap">
+                        {act.scoreLabel}
+                      </td>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            act.positive
+                              ? 'bg-[#DCFCE7] text-[#065F46] dark:bg-[#059669]/20 dark:text-[#34D399]'
+                              : 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#B45309]/25 dark:text-[#FBBF24]'
+                          }`}
+                        >
+                          {act.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

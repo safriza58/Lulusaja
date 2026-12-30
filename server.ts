@@ -295,8 +295,21 @@ async function startServer() {
   store = await createPersistentStore();
   const persistedBank = await store.getPublishedBank();
   if (persistedBank && persistedBank.questions.length > 0) {
-    publishedQuestionBank = persistedBank.questions;
+    const existingById = new Map(persistedBank.questions.map((q) => [q.id, q]));
+    let addedBuiltinCount = 0;
+    const merged: Question[] = [...persistedBank.questions];
+    for (const builtinQ of ENRICHED_INITIAL_QUESTIONS) {
+      if (!existingById.has(builtinQ.id)) {
+        merged.push(builtinQ);
+        addedBuiltinCount += 1;
+      }
+    }
+    publishedQuestionBank = merged;
     publishedBankVersion = persistedBank.version;
+    if (addedBuiltinCount > 0) {
+      publishedBankVersion = `v-${Date.now()}`;
+      await store.savePublishedBank(publishedQuestionBank, publishedBankVersion, 'Sistem (Ekspansi Bank 540+ Soal)');
+    }
   } else {
     await store.savePublishedBank(publishedQuestionBank, publishedBankVersion, 'Sistem');
   }
@@ -556,7 +569,7 @@ async function startServer() {
     const category = String(req.query.category || '').toUpperCase();
     const requestedPool = String(req.query.pool || 'standard').toLowerCase();
     const page = Math.max(1, Number(req.query.page || 1) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number(req.query.limit || 60) || 60));
+    const pageSize = Math.min(600, Math.max(1, Number(req.query.limit || 600) || 600));
 
     if (requestedPool === 'premium') {
       const authz = authorizeFeature(req.authUser, 'premium_questions');

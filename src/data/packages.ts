@@ -126,7 +126,7 @@ export const INITIAL_EXAM_PACKAGES: ExamPackage[] = [
     type: 'Bulanan',
     categoryFocus: 'SKD Lengkap',
     description:
-      'Mengikuti proporsi historis 30 TWK, 35 TIU, 45 TKP dalam 100 menit (menggunakan pengulangan adaptif jika bank soal aktif < 110 item).',
+      'Mengikuti proporsi lengkap SKD 2024–2027 (30 TWK, 35 TIU, 45 TKP) dalam 100 menit dari bank 540 soal terverifikasi tanpa pengulangan.',
     durationMinutes: 100,
     questionCount: 110,
     maxAttempts: 3,

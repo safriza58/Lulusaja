@@ -304,7 +304,7 @@ export function LandingPage({
             <div className="lg:col-span-7 text-center lg:text-left">
               <p className="inline-flex items-center gap-2 rounded-full border border-[#99F6E4] dark:border-[#0F766E]/50 bg-[#F0FDFA] dark:bg-[#0F766E]/20 px-3.5 py-1 text-[12px] font-semibold text-[#0F766E] dark:text-[#2DD4BF] mb-5">
                 <ShieldCheck className="h-3.5 w-3.5" />
-                Platform Persiapan SKD CPNS Terstruktur
+                540+ Bank Soal Terverifikasi SKD CPNS 2026–2027
               </p>
 
               <h1 className="font-heading text-[clamp(2rem,4.5vw,3.5rem)] leading-[1.12] font-extrabold tracking-[-0.03em] text-[#0F172A] dark:text-[#F8FAFC] mb-5">
@@ -315,14 +315,14 @@ export function LandingPage({
               </h1>
 
               <p className="mx-auto lg:mx-0 max-w-xl text-[15px] sm:text-[17px] leading-[1.68] text-[#475569] dark:text-[#94A3B8] mb-7">
-                Persiapkan dirimu menghadapi seleksi SKD melalui bank soal terverifikasi TWK, TIU, dan TKP, simulasi CAT dengan timer server akurat, serta analisis kemampuan berbasis data nyata.
+                Persiapkan dirimu menghadapi seleksi SKD melalui 540+ soal terverifikasi berpola FR 2024 &amp; kisi-kisi 2026–2027 (TWK, TIU, TKP), simulasi CAT berwaktu, serta analisis performa nyata.
               </p>
 
               <div className="flex flex-col sm:flex-row items-center lg:items-start justify-center lg:justify-start gap-3 mb-7">
                 <button
                   type="button"
                   onClick={onStartLearning}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-6 py-3.5 text-[15px] font-semibold text-white dark:text-[#042F2E] transition-colors whitespace-nowrap"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-[12px] bg-[#0F766E] hover:bg-[#115E59] dark:bg-[#14B8A6] dark:hover:bg-[#0D9488] px-6 py-3.5 text-[15px] font-semibold text-white dark:text-[#042F2E] shadow-[0_8px_20px_rgba(15,118,110,0.22)] transition-all whitespace-nowrap"
                 >
                   Mulai Belajar Gratis
                   <ArrowRight className="h-4 w-4" />
@@ -343,7 +343,7 @@ export function LandingPage({
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Check className="h-4 w-4 text-[#059669] dark:text-[#34D399]" />
-                  Simpan otomatis anti-reset
+                  Rotasi soal baru tiap sesi + anti-reset
                 </span>
                 <button
                   type="button"
@@ -365,7 +365,7 @@ export function LandingPage({
                       Standar Simulasi CAT SKD
                     </p>
                     <p className="text-[14px] font-semibold text-white mt-0.5">
-                      110 Soal Terukur · Referensi 2024
+                      110 Soal Terukur · Bank 540+ Soal
                     </p>
                   </div>
                   <div className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E293B] px-3 py-1.5 font-mono text-[13px] font-semibold tabular-nums text-[#FBBF24]">

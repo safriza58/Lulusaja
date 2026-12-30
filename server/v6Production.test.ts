@@ -59,7 +59,7 @@ test('V6 #2: cursor pagination returns deterministic non-overlapping pages and c
   const seen = new Set<string>();
   let cursor: string | undefined;
   let pages = 0;
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 60; i += 1) {
     const page = await store.listPublicQuestionsPage({ limit: 15, cursor });
     pages += 1;
     for (const q of page.items) {
@@ -226,10 +226,11 @@ test('V6 #5: persistent question report workflow updates status, notifies studen
   assert.equal(notifs.length, 1);
 });
 
-test('V6 #6: migration plan validates 60 initial questions and detects duplicates', () => {
+test('V6 #6: migration plan validates 540+ initial questions and detects duplicates', () => {
   const cleanPlan = buildPerQuestionMigrationPlan(ENRICHED_INITIAL_QUESTIONS);
   assert.equal(cleanPlan.readyToApply, true);
-  assert.equal(cleanPlan.uniqueValidCount, 60);
+  assert.equal(cleanPlan.uniqueValidCount, ENRICHED_INITIAL_QUESTIONS.length);
+  assert.ok(cleanPlan.uniqueValidCount >= 500);
   assert.equal(cleanPlan.duplicateIds.length, 0);
 
   const dupPlan = buildPerQuestionMigrationPlan([
@@ -323,14 +324,17 @@ test('V6 #9: server-side authorization downgrades expired PREMIUM claims to FREE
   assert.equal(premAuthz.statusCode, 403);
 });
 
-test('V6 #10: 110-question package rejects silent duplication when unique pool has 60 questions', async () => {
+test('V6 #10: 110-question package validates full 540+ pool and rejects small unique pools (< 110)', async () => {
   const { INITIAL_EXAM_PACKAGES } = await import('../src/data/packages.ts');
   const { selectConfidentialExamPool, validatePackageCategoryCounts } = await import('./accessControl.ts');
   const fullPkg = INITIAL_EXAM_PACKAGES.find((p) => p.id === 'pkg-full-skd-ref')!;
   const pool = selectConfidentialExamPool(ENRICHED_INITIAL_QUESTIONS, fullPkg.id);
-  const check = validatePackageCategoryCounts(fullPkg, pool);
-  assert.equal(check.valid, false);
-  assert.ok(check.shortfallByCategory.TWK > 0);
-  assert.ok(check.shortfallByCategory.TIU > 0);
-  assert.ok(check.shortfallByCategory.TKP > 0);
+  const fullCheck = validatePackageCategoryCounts(fullPkg, pool);
+  assert.equal(fullCheck.valid, true);
+
+  const smallCheck = validatePackageCategoryCounts(fullPkg, pool.slice(0, 60));
+  assert.equal(smallCheck.valid, false);
+  assert.ok(smallCheck.shortfallByCategory.TWK > 0);
+  assert.ok(smallCheck.shortfallByCategory.TIU > 0);
+  assert.ok(smallCheck.shortfallByCategory.TKP > 0);
 });

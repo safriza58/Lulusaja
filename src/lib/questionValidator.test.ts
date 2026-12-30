@@ -16,26 +16,27 @@ import {
 import { ENRICHED_INITIAL_QUESTIONS } from '../data/enrichedQuestionBank';
 import { BATCH_2026_2027_QUESTIONS } from '../data/batch2026';
 
-test('all 60 enriched bank questions pass automated quality validation with zero errors', () => {
+test('all 540+ enriched bank questions pass automated quality validation with zero errors', () => {
   const report = validateQuestionBank(ENRICHED_INITIAL_QUESTIONS);
   const failedDetails = Object.values(report.resultsById)
     .filter((r) => !r.valid)
     .map((r) => ({ id: r.questionId, issues: r.issues.filter((i) => i.severity === 'error') }));
 
-  assert.equal(report.total, 60);
+  assert.equal(report.total, ENRICHED_INITIAL_QUESTIONS.length);
+  assert.ok(report.total >= 500, `Expected >= 500 questions, got ${report.total}`);
   assert.equal(BATCH_2026_2027_QUESTIONS.length, 30);
   assert.deepEqual(failedDetails, [], `Validation errors found: ${JSON.stringify(failedDetails)}`);
-  assert.equal(report.validCount, 60);
+  assert.equal(report.validCount, report.total);
   assert.equal(report.invalidCount, 0);
 });
 
-test('bank coverage matches expected 20/20/20 distribution and curriculum split', () => {
+test('bank coverage matches expected 160/180/200 distribution and curriculum split', () => {
   const cov = computeBankCoverage(ENRICHED_INITIAL_QUESTIONS);
-  assert.equal(cov.byCategory.TWK, 20);
-  assert.equal(cov.byCategory.TIU, 20);
-  assert.equal(cov.byCategory.TKP, 20);
-  assert.ok(cov.hotsCount >= 5);
-  assert.ok(cov.visualCount >= 4);
+  assert.equal(cov.byCategory.TWK, 160);
+  assert.equal(cov.byCategory.TIU, 180);
+  assert.equal(cov.byCategory.TKP, 200);
+  assert.ok(cov.hotsCount >= 80);
+  assert.ok(cov.visualCount >= 18);
 });
 
 test('programmatic SVG figural engine builds unique, valid 5-option problems', () => {

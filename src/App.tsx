@@ -197,6 +197,32 @@ export default function App() {
   const [view, setView] = useState<AppView>(() => {
     if (window.location.pathname.startsWith('/admin')) return 'admin';
     const params = new URLSearchParams(window.location.search);
+    const paramView = params.get('view') as AppView | null;
+    const validViews: AppView[] = [
+      'dashboard',
+      'smart-learning',
+      'calendar',
+      'practice',
+      'daily-challenge',
+      'flashcards',
+      'games',
+      'library',
+      'cat',
+      'tryouts',
+      'question-bank',
+      'review',
+      'mistakes',
+      'analytics',
+      'materials',
+      'history',
+      'leaderboard',
+      'bookmarks',
+      'pricing',
+      'settings',
+      'intelligence-test',
+      'cpns-info',
+    ];
+    if (paramView && validViews.includes(paramView)) return paramView;
     return params.get('autostart') === '1' ? 'dashboard' : 'landing';
   });
   const [previewMode, setPreviewMode] = useState<PreviewPlanMode>('NONE');
@@ -214,16 +240,27 @@ export default function App() {
   const navigateView = useCallback((next: AppView) => {
     setView(next);
     setShellFocusMode(false);
-    const targetPath = next === 'admin' ? '/admin/dashboard' : '/';
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState({}, '', `${targetPath}${next === 'dashboard' ? '?autostart=1' : ''}`);
+    const nextUrl =
+      next === 'admin'
+        ? '/admin/dashboard'
+        : next === 'landing'
+          ? '/'
+          : `/?autostart=1&view=${encodeURIComponent(next)}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.pushState({}, '', nextUrl);
     }
   }, []);
 
   useEffect(() => {
     const onPop = () => {
-      if (window.location.pathname.startsWith('/admin')) setView('admin');
-      else setView('dashboard');
+      if (window.location.pathname.startsWith('/admin')) {
+        setView('admin');
+        return;
+      }
+      const params = new URLSearchParams(window.location.search);
+      const paramView = params.get('view') as AppView | null;
+      if (paramView) setView(paramView);
+      else setView(params.get('autostart') === '1' ? 'dashboard' : 'landing');
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -271,9 +308,18 @@ export default function App() {
     [profile, previewMode]
   );
 
-  const [questions, setQuestions] = useState<Question[]>(() =>
-    readStorage('lulusaja_bank_v2', ENRICHED_INITIAL_QUESTIONS)
-  );
+  const [questions, setQuestions] = useState<Question[]>(() => {
+    const stored =
+      readStorage<Question[] | null>('lulusaja_bank_v3', null) ??
+      readStorage<Question[] | null>('lulusaja_bank_v2', null);
+    if (!Array.isArray(stored) || stored.length === 0) {
+      return ENRICHED_INITIAL_QUESTIONS;
+    }
+    const builtinIds = new Set(ENRICHED_INITIAL_QUESTIONS.map((q) => q.id));
+    const customExtras = stored.filter((q) => !builtinIds.has(q.id));
+    const merged = [...ENRICHED_INITIAL_QUESTIONS, ...customExtras];
+    return merged;
+  });
   const [categories, setCategories] = useState(DEFAULT_CATEGORIES);
   const [scoringConfig, setScoringConfig] = useState<ExamScoringConfig>(DEFAULT_2024_SKD_CONFIG);
 
@@ -492,18 +538,17 @@ export default function App() {
       })
       .catch(() => {});
 
-    fetch('/api/questions/learning?page=1&limit=100')
+    fetch('/api/questions/learning?page=1&limit=600')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (Array.isArray(data?.questions) && data.questions.length > 0) {
           setQuestions((prev) => {
             const byId = new Map<string, Question>();
+            for (const q of ENRICHED_INITIAL_QUESTIONS) byId.set(q.id, q);
+            for (const q of prev) byId.set(q.id, q);
             for (const q of data.questions as Question[]) byId.set(q.id, q);
-            for (const q of prev) {
-              if (!byId.has(q.id)) byId.set(q.id, q);
-            }
             const merged = Array.from(byId.values());
-            localStorage.setItem('lulusaja_bank_v2', JSON.stringify(merged));
+            localStorage.setItem('lulusaja_bank_v3', JSON.stringify(merged));
             return merged;
           });
         }
@@ -992,7 +1037,7 @@ export default function App() {
 
   function handleStartPackage(pkgId: string) {
     setSelectedPackageId(pkgId);
-    setView('cat');
+    navigateView('cat');
   }
 
   function handleDailyAnswer(question: Question, selectedKey: OptionKey) {
@@ -1081,7 +1126,7 @@ export default function App() {
         <LandingPage
           darkMode={darkMode}
           onToggleDark={() => setDarkMode((v) => !v)}
-          onStartLearning={() => setView('dashboard')}
+          onStartLearning={() => navigateView('dashboard')}
           onTryCat={() => handleStartPackage(INITIAL_EXAM_PACKAGES[0].id)}
           onOpenAuth={() => setAuthModalOpen(true)}
           onSelectPlan={() => navigateView('pricing')}
@@ -1089,10 +1134,10 @@ export default function App() {
         <AuthModal
           open={authModalOpen}
           onClose={() => setAuthModalOpen(false)}
-          onContinueAsGuest={() => setView('dashboard')}
+          onContinueAsGuest={() => navigateView('dashboard')}
           onSuccessMessage={(m) => {
             showToast(m);
-            setView('dashboard');
+            navigateView('dashboard');
           }}
         />
       </>
@@ -1183,7 +1228,7 @@ export default function App() {
                 streakDays={profile.streakDays}
                 onAnswer={handleDailyAnswer}
                 onClaimReward={handleClaimDailyReward}
-                onOpenMistakes={() => setView('mistakes')}
+                onOpenMistakes={() => navigateView('mistakes')}
               />
             )}
 
@@ -1198,7 +1243,7 @@ export default function App() {
                   handleRecordAttempt(q, key, pts, ok);
                 }}
                 onToggleBookmark={handleToggleBookmark}
-                onStartPractice={() => setView('practice')}
+                onStartPractice={() => navigateView('practice')}
               />
             )}
 
@@ -1215,7 +1260,7 @@ export default function App() {
                 onPracticeQuestion={(qid) => {
                   setPracticeQuestionId(qid);
                   setPracticePreset('all');
-                  setView('practice');
+                  navigateView('practice');
                 }}
               />
             )}
@@ -1396,7 +1441,7 @@ export default function App() {
                 results={results}
                 onOpenReview={(r) => {
                   setReviewResult(r);
-                  setView('review');
+                  navigateView('review');
                 }}
                 onStartCat={() => handleStartPackage(INITIAL_EXAM_PACKAGES[0].id)}
               />
@@ -1413,7 +1458,7 @@ export default function App() {
                 onToggleBookmark={handleToggleBookmark}
                 onOpenPractice={(id) => {
                   setPracticeQuestionId(id);
-                  setView('practice');
+                  navigateView('practice');
                 }}
               />
             )}
@@ -1467,7 +1512,7 @@ export default function App() {
                 onAddQuestion={(q) => {
                   setQuestions((prev) => {
                     const next = [q, ...prev];
-                    localStorage.setItem('lulusaja_bank_v2', JSON.stringify(next));
+                    localStorage.setItem('lulusaja_bank_v3', JSON.stringify(next));
                     return next;
                   });
                   setAuditLogs((prev) => [
@@ -1485,7 +1530,7 @@ export default function App() {
                 onUpdateQuestion={(id, patch, note) => {
                   setQuestions((prev) => {
                     const next = prev.map((q) => (q.id === id ? { ...q, ...patch } : q));
-                    localStorage.setItem('lulusaja_bank_v2', JSON.stringify(next));
+                    localStorage.setItem('lulusaja_bank_v3', JSON.stringify(next));
                     return next;
                   });
                   setAuditLogs((prev) => [
@@ -1511,7 +1556,7 @@ export default function App() {
                 onBatchAddQuestions={(items, note) => {
                   setQuestions((prev) => {
                     const next = [...items, ...prev];
-                    localStorage.setItem('lulusaja_bank_v2', JSON.stringify(next));
+                    localStorage.setItem('lulusaja_bank_v3', JSON.stringify(next));
                     return next;
                   });
                   setAuditLogs((prev) => [
@@ -1533,7 +1578,7 @@ export default function App() {
                         ? { ...q, verificationStatus: 'Published' as const, status: 'Published' as const }
                         : q
                     );
-                    localStorage.setItem('lulusaja_bank_v2', JSON.stringify(next));
+                    localStorage.setItem('lulusaja_bank_v3', JSON.stringify(next));
                     return next;
                   });
                   setAuditLogs((prev) => [

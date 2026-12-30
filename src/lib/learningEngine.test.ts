@@ -8,6 +8,7 @@ import {
   canClaimDailyReward,
   computeStudyInsights,
   DEFAULT_ONBOARDING_PREFS,
+  selectPracticeRoundBatch,
 } from './learningEngine';
 import type { PracticeAttempt } from '../types';
 
@@ -164,3 +165,52 @@ test('computeStudyInsights provides honest empty readiness for new users and rea
   assert.notEqual(active.readinessLabel, 'Belum Cukup Data');
   assert.equal(active.activeDaysLast7, 1);
 });
+
+test('selectPracticeRoundBatch supplies strictly unseen non-overlapping batches until exhausted, then wraps without repeating the last round', () => {
+  const pool = ENRICHED_INITIAL_QUESTIONS.slice(0, 60);
+  const first = selectPracticeRoundBatch({
+    eligibleQuestions: pool,
+    batchSize: 20,
+    completedHistoryIds: [],
+    lastCompletedBatchIds: [],
+  });
+  assert.equal(first.questionIds.length, 20);
+  assert.equal(first.exhaustedPoolReset, false);
+
+  const second = selectPracticeRoundBatch({
+    eligibleQuestions: pool,
+    batchSize: 20,
+    completedHistoryIds: first.questionIds,
+    lastCompletedBatchIds: first.questionIds,
+  });
+  assert.equal(second.questionIds.length, 20);
+  assert.equal(second.exhaustedPoolReset, false);
+  const overlap12 = second.questionIds.filter((id) => first.questionIds.includes(id));
+  assert.equal(overlap12.length, 0);
+
+  const third = selectPracticeRoundBatch({
+    eligibleQuestions: pool,
+    batchSize: 20,
+    completedHistoryIds: [...first.questionIds, ...second.questionIds],
+    lastCompletedBatchIds: second.questionIds,
+  });
+  assert.equal(third.questionIds.length, 20);
+  assert.equal(third.exhaustedPoolReset, false);
+  const overlapWithHistory = third.questionIds.filter(
+    (id) => first.questionIds.includes(id) || second.questionIds.includes(id)
+  );
+  assert.equal(overlapWithHistory.length, 0);
+
+  // Pool of 60 exhausted -> fourth round resets cycle while guaranteeing ZERO overlap with third round
+  const fourth = selectPracticeRoundBatch({
+    eligibleQuestions: pool,
+    batchSize: 20,
+    completedHistoryIds: [...first.questionIds, ...second.questionIds, ...third.questionIds],
+    lastCompletedBatchIds: third.questionIds,
+  });
+  assert.equal(fourth.questionIds.length, 20);
+  assert.equal(fourth.exhaustedPoolReset, true);
+  const overlap34 = fourth.questionIds.filter((id) => third.questionIds.includes(id));
+  assert.equal(overlap34.length, 0);
+});
+

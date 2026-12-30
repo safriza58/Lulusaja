@@ -222,3 +222,233 @@ export function buildAnalogyTransformSpec(opts?: {
     correctOptionId: `${prefix}-${correctKey.toLowerCase()}`,
   };
 }
+
+const SHAPE_LABEL: Record<FiguralShapeType, string> = {
+  triangle: 'segitiga',
+  square: 'persegi',
+  pentagon: 'segilima',
+  hexagon: 'segienam',
+  diamond: 'belah ketupat',
+  circle: 'lingkaran',
+  cross: 'tanda silang',
+  star: 'bintang',
+};
+
+const FILL_LABEL: Record<FiguralCellSpec['fill'], string> = {
+  none: 'kosong',
+  half: 'setengah',
+  striped: 'bergaris',
+  solid: 'penuh',
+};
+
+const DOT_LABEL: Record<NonNullable<FiguralCellSpec['dotPosition']>, string> = {
+  none: 'tanpa titik',
+  top: 'titik atas',
+  right: 'titik kanan',
+  bottom: 'titik bawah',
+  left: 'titik kiri',
+  center: 'titik tengah',
+};
+
+export function describeFiguralCell(cell: FiguralCellSpec): string {
+  const rot = ((cell.rotation % 360) + 360) % 360;
+  const parts = [
+    `${cell.count} ${SHAPE_LABEL[cell.shape]} ${FILL_LABEL[cell.fill]}`,
+    `rotasi ${rot}°`,
+  ];
+  if (cell.dotPosition && cell.dotPosition !== 'none') {
+    parts.push(DOT_LABEL[cell.dotPosition]);
+  }
+  return parts.join(', ');
+}
+
+function dedupeAndBuildSpec(
+  mode: FiguralQuestionSpec['mode'],
+  ruleDescription: string,
+  promptCells: FiguralCellSpec[],
+  answerCell: FiguralCellSpec,
+  candidateDistractors: FiguralCellSpec[],
+  correctKey: OptionKey,
+  prefix: string
+): FiguralQuestionSpec {
+  const answerFp = cellFingerprint(answerCell);
+  const seen = new Set<string>([answerFp]);
+  const distractors: FiguralCellSpec[] = [];
+
+  const fallbacks: FiguralCellSpec[] = [
+    { ...answerCell, fill: answerCell.fill === 'solid' ? 'none' : 'solid' },
+    { ...answerCell, fill: answerCell.fill === 'striped' ? 'half' : 'striped' },
+    { ...answerCell, rotation: (answerCell.rotation + 90) % 360 },
+    { ...answerCell, rotation: (answerCell.rotation + 180) % 360 },
+    { ...answerCell, count: answerCell.count >= 4 ? 1 : answerCell.count + 1 },
+    { ...answerCell, count: answerCell.count <= 1 ? 3 : answerCell.count - 1 },
+    {
+      ...answerCell,
+      dotPosition:
+        answerCell.dotPosition === 'top'
+          ? 'bottom'
+          : answerCell.dotPosition === 'left'
+            ? 'right'
+            : answerCell.dotPosition === 'right'
+              ? 'left'
+              : answerCell.dotPosition === 'bottom'
+                ? 'top'
+                : 'center',
+    },
+    {
+      ...answerCell,
+      shape: answerCell.shape === 'triangle' ? 'square' : 'triangle',
+    },
+  ];
+
+  for (const cand of [...candidateDistractors, ...fallbacks]) {
+    const fp = cellFingerprint(cand);
+    if (!seen.has(fp)) {
+      seen.add(fp);
+      distractors.push(cand);
+      if (distractors.length === 4) break;
+    }
+  }
+
+  const correctIdx = OPTION_KEYS.indexOf(correctKey);
+  const orderedCells = [...distractors];
+  orderedCells.splice(correctIdx, 0, answerCell);
+
+  return {
+    mode,
+    ruleDescription,
+    cells: promptCells,
+    optionCells: orderedCells.map((cell, idx) => ({
+      optionId: `${prefix}-${OPTION_KEYS[idx].toLowerCase()}`,
+      key: OPTION_KEYS[idx],
+      cell,
+    })),
+    correctOptionId: `${prefix}-${correctKey.toLowerCase()}`,
+  };
+}
+
+export function buildSequenceVariantSpec(opts: {
+  shape: FiguralShapeType;
+  startRotation: number;
+  rotStep: number;
+  counts: [number, number, number, number];
+  fills: [
+    FiguralCellSpec['fill'],
+    FiguralCellSpec['fill'],
+    FiguralCellSpec['fill'],
+    FiguralCellSpec['fill'],
+  ];
+  dots: [
+    NonNullable<FiguralCellSpec['dotPosition']>,
+    NonNullable<FiguralCellSpec['dotPosition']>,
+    NonNullable<FiguralCellSpec['dotPosition']>,
+    NonNullable<FiguralCellSpec['dotPosition']>,
+  ];
+  correctKey: OptionKey;
+  idPrefix: string;
+  ruleDescription: string;
+}): FiguralQuestionSpec {
+  const cells4: FiguralCellSpec[] = [0, 1, 2, 3].map((step) => ({
+    shape: opts.shape,
+    rotation: (((opts.startRotation + step * opts.rotStep) % 360) + 360) % 360,
+    count: opts.counts[step],
+    fill: opts.fills[step],
+    dotPosition: opts.dots[step],
+  }));
+
+  const promptCells = cells4.slice(0, 3);
+  const answerCell = cells4[3];
+
+  const distractors: FiguralCellSpec[] = [
+    { ...answerCell, rotation: (answerCell.rotation + 90) % 360 },
+    { ...answerCell, fill: answerCell.fill === 'solid' ? 'none' : 'solid' },
+    { ...answerCell, dotPosition: opts.dots[1] === answerCell.dotPosition ? 'center' : opts.dots[1] },
+    { ...answerCell, count: answerCell.count === 1 ? 2 : answerCell.count - 1 },
+  ];
+
+  return dedupeAndBuildSpec(
+    'sequence',
+    opts.ruleDescription,
+    promptCells,
+    answerCell,
+    distractors,
+    opts.correctKey,
+    opts.idPrefix
+  );
+}
+
+export function buildAnalogyVariantSpec(opts: {
+  cellA: FiguralCellSpec;
+  cellB: FiguralCellSpec;
+  cellC: FiguralCellSpec;
+  cellD: FiguralCellSpec;
+  correctKey: OptionKey;
+  idPrefix: string;
+  ruleDescription: string;
+}): FiguralQuestionSpec {
+  const distractors: FiguralCellSpec[] = [
+    { ...opts.cellD, fill: opts.cellA.fill },
+    { ...opts.cellD, shape: opts.cellB.shape },
+    { ...opts.cellD, rotation: (opts.cellD.rotation + 90) % 360 },
+    { ...opts.cellD, count: opts.cellC.count },
+  ];
+
+  return dedupeAndBuildSpec(
+    'analogy',
+    opts.ruleDescription,
+    [opts.cellA, opts.cellB, opts.cellC],
+    opts.cellD,
+    distractors,
+    opts.correctKey,
+    opts.idPrefix
+  );
+}
+
+export function buildMatrixVariantSpec(opts: {
+  shapesByRow: [FiguralShapeType, FiguralShapeType, FiguralShapeType];
+  fills: [FiguralCellSpec['fill'], FiguralCellSpec['fill'], FiguralCellSpec['fill']];
+  rotationsByCol: [number, number, number];
+  countsByCol?: [number, number, number];
+  dotByRow?: [
+    NonNullable<FiguralCellSpec['dotPosition']>,
+    NonNullable<FiguralCellSpec['dotPosition']>,
+    NonNullable<FiguralCellSpec['dotPosition']>,
+  ];
+  correctKey: OptionKey;
+  idPrefix: string;
+  ruleDescription: string;
+}): FiguralQuestionSpec {
+  const counts = opts.countsByCol ?? [1, 2, 3];
+  const dots = opts.dotByRow ?? ['none', 'none', 'none'];
+  const allCells: FiguralCellSpec[] = [];
+  for (let r = 0; r < 3; r += 1) {
+    for (let c = 0; c < 3; c += 1) {
+      allCells.push({
+        shape: opts.shapesByRow[r],
+        count: counts[c],
+        fill: opts.fills[(r + c) % 3],
+        rotation: ((opts.rotationsByCol[c] % 360) + 360) % 360,
+        dotPosition: dots[r],
+      });
+    }
+  }
+  const promptCells = allCells.slice(0, 8);
+  const answerCell = allCells[8];
+  const distractors: FiguralCellSpec[] = [
+    { ...answerCell, fill: opts.fills[(2 + 1) % 3] },
+    { ...answerCell, count: counts[1] },
+    { ...answerCell, shape: opts.shapesByRow[1] },
+    { ...answerCell, rotation: (answerCell.rotation + 90) % 360 },
+  ];
+
+  return dedupeAndBuildSpec(
+    'matrix_3x3',
+    opts.ruleDescription,
+    promptCells,
+    answerCell,
+    distractors,
+    opts.correctKey,
+    opts.idPrefix
+  );
+}
+
